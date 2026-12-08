@@ -24,7 +24,21 @@ namespace LastDraw
         {
             if (duelManager == null) return;
 
-            if (IsTapStarted() && !IsPointerOverUI())
+            if (Input.touchCount > 0)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    Touch touch = Input.GetTouch(i);
+                    if (touch.phase == TouchPhase.Began && !IsPointerOverUI(touch.fingerId))
+                    {
+                        duelManager.HandlePlayerTap();
+                        return;
+                    }
+                }
+                return;
+            }
+
+            if (Input.GetMouseButtonDown(0) && !IsPointerOverUI(-1))
             {
                 duelManager.HandlePlayerTap();
             }
@@ -60,21 +74,10 @@ namespace LastDraw
             kickRoutine = null;
         }
 
-        private static bool IsTapStarted()
-        {
-            if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began) return true;
-            return Input.GetMouseButtonDown(0);
-        }
-
-        private static bool IsPointerOverUI()
+        private static bool IsPointerOverUI(int pointerId)
         {
             if (EventSystem.current == null) return false;
-
-            if (Input.touchCount > 0)
-            {
-                return EventSystem.current.IsPointerOverGameObject(Input.GetTouch(0).fingerId);
-            }
-
+            if (pointerId >= 0) return EventSystem.current.IsPointerOverGameObject(pointerId);
             return EventSystem.current.IsPointerOverGameObject();
         }
     }

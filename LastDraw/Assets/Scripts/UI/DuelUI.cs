@@ -19,6 +19,13 @@ namespace LastDraw
         public event System.Action ShootPressed;
         public event System.Action RestartPressed;
 
+        public bool IsDrawSignalVisible => drawLabel != null && drawLabel.gameObject.activeSelf;
+        public bool IsShootButtonVisible => shootButton != null && shootButton.gameObject.activeSelf;
+        public bool IsRestartButtonVisible => restartButton != null && restartButton.gameObject.activeSelf;
+        public string StatusText => statusLabel != null ? statusLabel.text : string.Empty;
+        public string CountdownText => countdownLabel != null ? countdownLabel.text : string.Empty;
+        public string ResultText => resultLabel != null ? resultLabel.text : string.Empty;
+
         private void Awake()
         {
             if (shootButton != null) shootButton.onClick.AddListener(() => ShootPressed?.Invoke());
@@ -34,14 +41,11 @@ namespace LastDraw
             if (resultLabel != null)
             {
                 resultLabel.text = string.Empty;
+                resultLabel.color = Color.white;
                 resultLabel.gameObject.SetActive(false);
             }
-            if (shootButton != null)
-            {
-                shootButton.gameObject.SetActive(true);
-                shootButton.interactable = true;
-            }
-            if (restartButton != null) restartButton.gameObject.SetActive(false);
+            SetShootVisible(true);
+            SetRestartVisible(false);
         }
 
         public void SetState(DuelState state)
@@ -52,20 +56,34 @@ namespace LastDraw
             switch (state)
             {
                 case DuelState.Preparing:
+                    SetShootVisible(true);
+                    SetRestartVisible(false);
                     if (statusLabel != null) statusLabel.text = "PREPARING...";
                     if (countdownLabel != null) countdownLabel.text = "Steady your hand.";
                     break;
                 case DuelState.Countdown:
+                    SetShootVisible(true);
+                    SetRestartVisible(false);
                     if (statusLabel != null) statusLabel.text = "WAIT FOR IT";
                     if (countdownLabel != null) countdownLabel.text = "The signal is coming...";
                     break;
                 case DuelState.Draw:
+                    SetShootVisible(true);
+                    SetRestartVisible(false);
                     if (statusLabel != null) statusLabel.text = "FIRE!";
                     if (countdownLabel != null) countdownLabel.text = string.Empty;
                     break;
                 case DuelState.Shooting:
+                    SetShootVisible(false);
+                    SetRestartVisible(false);
                     if (statusLabel != null) statusLabel.text = "SHOT FIRED";
                     if (countdownLabel != null) countdownLabel.text = string.Empty;
+                    break;
+                case DuelState.Victory:
+                case DuelState.Defeat:
+                case DuelState.FalseStart:
+                    SetShootVisible(false);
+                    SetRestartVisible(true);
                     break;
             }
         }
@@ -81,8 +99,24 @@ namespace LastDraw
                 resultLabel.color = victory ? victoryColor : defeatColor;
                 resultLabel.gameObject.SetActive(true);
             }
-            if (shootButton != null) shootButton.gameObject.SetActive(false);
-            if (restartButton != null) restartButton.gameObject.SetActive(true);
+            SetShootVisible(false);
+            SetRestartVisible(true);
+        }
+
+        private void SetShootVisible(bool visible)
+        {
+            if (shootButton == null) return;
+
+            shootButton.gameObject.SetActive(visible);
+            shootButton.interactable = visible;
+        }
+
+        private void SetRestartVisible(bool visible)
+        {
+            if (restartButton == null) return;
+
+            restartButton.gameObject.SetActive(visible);
+            restartButton.interactable = visible;
         }
     }
 }

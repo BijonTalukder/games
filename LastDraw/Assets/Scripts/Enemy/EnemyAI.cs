@@ -11,6 +11,10 @@ namespace LastDraw
         [SerializeField] private float shotKickAngle = 9f;
         [SerializeField] private float shotKickDuration = 0.18f;
 
+        public Vector2 ReactionTimeRange => reactionTimeRange;
+        public float LastReactionTime { get; private set; } = -1f;
+        public bool IsReacting => reactionRoutine != null;
+
         private Quaternion baseRotation;
         private Coroutine reactionRoutine;
         private Coroutine kickRoutine;
@@ -22,12 +26,23 @@ namespace LastDraw
             baseRotation = visual.localRotation;
         }
 
-        public void BeginReaction(DuelManager manager, int session)
+        private void OnValidate()
+        {
+            reactionTimeRange.x = Mathf.Max(0f, reactionTimeRange.x);
+            reactionTimeRange.y = Mathf.Max(reactionTimeRange.x, reactionTimeRange.y);
+        }
+
+        public float BeginReaction(DuelManager manager, int session)
         {
             duelManager = manager;
             activeSession = session;
             CancelReaction();
-            reactionRoutine = StartCoroutine(React());
+
+            float min = Mathf.Min(reactionTimeRange.x, reactionTimeRange.y);
+            float max = Mathf.Max(reactionTimeRange.x, reactionTimeRange.y);
+            LastReactionTime = Mathf.Max(0f, Random.Range(min, max));
+            reactionRoutine = StartCoroutine(React(LastReactionTime));
+            return LastReactionTime;
         }
 
         public void CancelReaction()
@@ -49,13 +64,15 @@ namespace LastDraw
         {
             CancelReaction();
             StopAllCoroutines();
+            reactionRoutine = null;
             kickRoutine = null;
+            LastReactionTime = -1f;
+            activeSession = 0;
             if (visual != null) visual.localRotation = baseRotation;
         }
 
-        private IEnumerator React()
+        private IEnumerator React(float reactionTime)
         {
-            float reactionTime = Random.Range(reactionTimeRange.x, reactionTimeRange.y);
             yield return new WaitForSeconds(reactionTime);
 
             reactionRoutine = null;
