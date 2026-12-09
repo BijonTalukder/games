@@ -56,6 +56,7 @@ namespace LastDraw
 
         public void PlayShot()
         {
+            if (GetComponent<Gunfighter>() != null) return;   // the Animator drives the shot
             if (kickRoutine != null) StopCoroutine(kickRoutine);
             kickRoutine = StartCoroutine(Kick());
         }

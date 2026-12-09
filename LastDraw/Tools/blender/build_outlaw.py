@@ -1,5 +1,5 @@
 """Derive the Outlaw from the rigged Sheriff (CC-BY 'Cowboy - western 01' by ALTEREGO): recolored texture
-(black clothes/hat, crimson scarf + face mask), mirrored 2nd holster, procedurally modelled long-coat skirt.
+(black clothes/hat, crimson neck scarf), mirrored 2nd holster, procedurally modelled long-coat skirt.
 blender -b Sheriff_work.blend --python build_outlaw.py -- <outdir>"""
 import bpy, bmesh, sys, os, math, random
 import numpy as np
@@ -48,14 +48,21 @@ for f in bm.faces:
     col = px[min(H - 1, int(v * H)), min(W - 1, int(u * W))][:3]
     blue = col[2] >= col[0] - 0.02; orange = col[0] > 0.42 and col[0] - col[2] > 0.18
     key = None
-    if c.z > 1.74 or (1.62 < c.z <= 1.80 and r > 0.125): key = 'hat'
-    elif 1.46 < c.z < 1.66 and abs(c.x) < 0.2 and orange and r < 0.2: key = 'scarf'
-    elif 1.62 < c.z < 1.715 and r < 0.115 and c.y < HY - 0.03: key = 'mask'
+    if c.z > 1.715: key = 'hat'
+    elif 1.49 < c.z < 1.545 and abs(c.x) < 0.2 and orange: key = 'scarf'   # neck only: keep the face natural
+    # (no face mask: it read as red paint on the cheeks in close-ups)
     elif blue and c.z > 0.98: key = 'shirt'
-    elif (not blue) and 1.06 < c.z < 1.52 and abs(c.x) < 0.30 and not orange: key = 'vest'
+    elif 1.06 < c.z <= 1.52 and abs(c.x) < 0.30 and not (blue and col[2] > 0.5): key = 'vest'
     elif blue and c.z <= 0.98 and c.z > 0.40: key = 'pants'
     if key: raster(regions[key], [(p.x, p.y) for p in uv])
 
+def dilate(m, n):
+    for _ in range(n):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    return m
+for k in ('scarf', 'mask'):
+    regions[k] = dilate(regions[k], 3)
+regions['mask'] &= ~regions['hat']
 out = px.copy(); L = lum(px[..., :3])
 def tint(key, base, gain, offset, tintc=(1, 1, 1)):
     m = regions[key]
@@ -105,11 +112,11 @@ ch.name = 'Outlaw_Body'
 # --- long-coat skirt ---------------------------------------------------------------------------
 random.seed(4)
 segs, rings = 28, 7
-z_top, z_hem = 1.03, 0.36
+z_top, z_hem = 1.00, 0.34
 bmk = bmesh.new(); grid = []
 for ri in range(rings):
     t = ri / (rings - 1); z = z_top + (z_hem - z_top) * t
-    rx = 0.235 + 0.215 * t ** 1.1; ry = 0.19 + 0.12 * t ** 1.1
+    rx = 0.25 + 0.15 * t ** 1.2; ry = 0.20 + 0.09 * t ** 1.2
     row = []
     for si in range(segs):
         a = si / segs * 2 * math.pi
@@ -121,7 +128,7 @@ for ri in range(rings):
 front_gap = set()
 for si in range(segs):
     a = si / segs * 2 * math.pi
-    if math.cos(a) > 0.93: front_gap.add(si)   # a=0 -> y=-ry = front (-Y)
+    if math.cos(a) > 0.80: front_gap.add(si)   # a=0 -> y=-ry = front (-Y)
 for ri in range(rings - 1):
     for si in range(segs):
         sj = (si + 1) % segs
@@ -156,6 +163,7 @@ cloth = np.clip(base + 0.015 * warp, 0, 1)
 cimg = np.stack([cloth * 1.0, cloth * 1.02, cloth * 1.08, np.ones_like(cloth)], -1)
 save_png(cimg, os.path.join(OUT, 'textures', 'Outlaw_Coat.png'))
 cm = bpy.data.materials.new('Outlaw_Coat'); cm.use_nodes = True
+cm.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.92
 ti = cm.node_tree.nodes.new('ShaderNodeTexImage'); ti.image = bpy.data.images.load(os.path.join(OUT, 'textures', 'Outlaw_Coat.png'))
 cm.node_tree.links.new(ti.outputs[0], cm.node_tree.nodes['Principled BSDF'].inputs[0]); sk.data.materials.append(cm)
 sk.parent = arm; sk.matrix_parent_inverse = arm.matrix_world.inverted()

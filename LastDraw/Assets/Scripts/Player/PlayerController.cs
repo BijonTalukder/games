@@ -23,6 +23,7 @@ namespace LastDraw
         private void Update()
         {
             if (duelManager == null) return;
+            if (duelManager.IntroPlaying) return;
 
             if (Input.touchCount > 0)
             {
@@ -31,7 +32,7 @@ namespace LastDraw
                     Touch touch = Input.GetTouch(i);
                     if (touch.phase == TouchPhase.Began && !IsPointerOverUI(touch.fingerId))
                     {
-                        duelManager.HandlePlayerTap();
+                        duelManager.HandlePlayerTap(touch.position);
                         return;
                     }
                 }
@@ -40,12 +41,13 @@ namespace LastDraw
 
             if (Input.GetMouseButtonDown(0) && !IsPointerOverUI(-1))
             {
-                duelManager.HandlePlayerTap();
+                duelManager.HandlePlayerTap(Input.mousePosition);
             }
         }
 
         public void PlayShot()
         {
+            if (GetComponent<Gunfighter>() != null) return;   // the Animator drives the shot
             if (kickRoutine != null) StopCoroutine(kickRoutine);
             kickRoutine = StartCoroutine(Kick());
         }

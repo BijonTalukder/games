@@ -30,6 +30,9 @@ namespace LastDraw.Tests
             SetPrivateField(manager, "prepareDuration", 0f);
             SetPrivateField(manager, "countdownDelayRange", new Vector2(countdownMin, countdownMax));
             SetPrivateField(manager, "resultDelay", resultDelay);
+            // The shipped scene uses imperfect marksmanship for drama; these timing tests need deterministic outcomes.
+            SetPrivateField(manager, "playerAccuracy", 1f);
+            SetPrivateField(manager, "enemyAccuracy", 1f);
             SetPrivateField(enemy, "reactionTimeRange", new Vector2(enemyReactionMin, enemyReactionMax));
         }
 

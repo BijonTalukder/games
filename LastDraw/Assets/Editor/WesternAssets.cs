@@ -1,0 +1,281 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace LastDraw.Editor
+{
+    /// <summary>Materials, animator controllers, VFX and bullet prefabs for the western duel.</summary>
+    public static class WesternAssets
+    {
+        public const string MatDir = "Assets/Materials/Art";
+        public const string PrefabDir = "Assets/Prefabs";
+        public const string VfxDir = "Assets/Prefabs/VFX";
+        public const string TexDir = "Assets/Art/Environment/Textures";
+
+        public static void EnsureFolder(string path)
+        {
+            var parts = path.Split('/');
+            string cur = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = cur + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next)) AssetDatabase.CreateFolder(cur, parts[i]);
+                cur = next;
+            }
+        }
+
+        // ---------------------------------------------------------------- materials
+        public static Material Lit(string name, string albedo, string normal, Color tint, float smooth, float metal, Vector2? tiling = null)
+        {
+            EnsureFolder(MatDir);
+            string path = MatDir + "/" + name + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.SetColor("_BaseColor", tint);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            var a = string.IsNullOrEmpty(albedo) ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(albedo);
+            m.SetTexture("_BaseMap", a);
+            var n = string.IsNullOrEmpty(normal) ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(normal);
+            m.SetTexture("_BumpMap", n);
+            if (n != null) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
+            if (tiling.HasValue) { m.SetTextureScale("_BaseMap", tiling.Value); m.SetTextureScale("_BumpMap", tiling.Value); }
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        public static Material Particle(string name, Texture2D tex, bool additive)
+        {
+            EnsureFolder(MatDir);
+            string path = MatDir + "/" + name + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { name = name };
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", additive ? 2f : 0f);
+            m.SetFloat("_SrcBlend", 5f);
+            m.SetFloat("_DstBlend", additive ? 1f : 10f);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = 3000;
+            m.SetTexture("_BaseMap", tex);
+            m.SetColor("_BaseColor", Color.white);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        public static Texture2D SoftCircle()
+        {
+            string path = "Assets/Art/VFX/soft_circle.png";
+            EnsureFolder("Assets/Art/VFX");
+            if (!File.Exists(path))
+            {
+                const int n = 64;
+                var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                        float d = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                        float a = d * d * (3f - 2f * d);
+                        t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                    }
+                File.WriteAllBytes(path, t.EncodeToPNG());
+                Object.DestroyImmediate(t);
+                AssetDatabase.ImportAsset(path);
+                var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+                imp.alphaIsTransparency = true;
+                imp.mipmapEnabled = false;
+                imp.wrapMode = TextureWrapMode.Clamp;
+                imp.maxTextureSize = 64;
+                imp.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        public static Material Unlit(string name, Color color)
+        {
+            EnsureFolder(MatDir);
+            string path = MatDir + "/" + name + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = name };
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.SetColor("_BaseColor", color);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        // ---------------------------------------------------------------- animator controllers
+        public static List<AnimationClip> Clips(string fbx) =>
+            AssetDatabase.LoadAllAssetsAtPath(fbx).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__")).ToList();
+
+        public static AnimatorController BuildController(string prefix, string path)
+        {
+            var clips = Clips("Assets/Art/Animations/Animations.fbx");
+            AnimationClip Get(string n) => clips.FirstOrDefault(c => c.name == prefix + "_" + n);
+            var death = Clips("Assets/Art/Animations/Death.fbx").FirstOrDefault(c => c.name == "Death");
+
+            if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
+            var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
+            ctrl.AddParameter("DrawSpeed", AnimatorControllerParameterType.Float);
+            var ps = ctrl.parameters; ps[0].defaultFloat = 1f; ctrl.parameters = ps;
+            foreach (var t in new[] { "FaceOff", "Stance", "NearHolster", "Draw", "Aim", "Shoot", "Hit", "Die", "Victory" })
+                ctrl.AddParameter(t, AnimatorControllerParameterType.Trigger);
+
+            var sm = ctrl.layers[0].stateMachine;
+            AnimatorState Add(string stateName, AnimationClip clip, string trigger, float blend)
+            {
+                var s = sm.AddState(stateName);
+                s.motion = clip;
+                s.writeDefaultValues = true;
+                var tr = sm.AddAnyStateTransition(s);
+                tr.AddCondition(AnimatorConditionMode.If, 0, trigger);
+                tr.hasExitTime = false; tr.duration = blend; tr.canTransitionToSelf = false; tr.interruptionSource = TransitionInterruptionSource.None;
+                return s;
+            }
+            var faceOff = Add("FaceOff", Get("FaceOff"), "FaceOff", 0.2f);
+            sm.defaultState = faceOff;
+            Add("Stance", Get("DuelStance"), "Stance", 0.25f);
+            Add("NearHolster", Get("HandNearHolster"), "NearHolster", 0.25f);
+            var draw = Add("Draw", Get("Draw"), "Draw", 0.04f);
+            draw.speedParameterActive = true; draw.speedParameter = "DrawSpeed";
+            var aim = Add("Aim", Get("Aim"), "Aim", 0.1f);
+            var shoot = Add("Shoot", Get("Shoot"), "Shoot", 0.03f);
+            var hit = Add("Hit", Get("Hit"), "Hit", 0.05f);
+            Add("Death", death, "Die", 0.06f);
+            Add("Victory", Get("Victory"), "Victory", 0.25f);
+            foreach (var s in new[] { draw, shoot })
+            {
+                var t = s.AddTransition(aim); t.hasExitTime = true; t.exitTime = 0.98f; t.duration = 0.08f;
+            }
+            var th = hit.AddTransition(aim); th.hasExitTime = true; th.exitTime = 0.95f; th.duration = 0.15f;
+            EditorUtility.SetDirty(ctrl);
+            return ctrl;
+        }
+
+        // ---------------------------------------------------------------- VFX
+        static ParticleSystem NewPs(string name, Transform parent, Material mat)
+        {
+            var go = new GameObject(name);
+            if (parent != null) go.transform.SetParent(parent, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = true; main.loop = false; main.useUnscaledTime = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var em = ps.emission; em.rateOverTime = 0;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = mat; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+            return ps;
+        }
+
+        static Gradient Fade(Color c, float a0, float a1 = 0f)
+        {
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(c, 0f), new GradientColorKey(c, 1f) },
+                      new[] { new GradientAlphaKey(a0, 0f), new GradientAlphaKey(a0 * 0.6f, 0.4f), new GradientAlphaKey(a1, 1f) });
+            return g;
+        }
+
+        public static GameObject BuildMuzzleFlash(Texture2D soft)
+        {
+            EnsureFolder(VfxDir);
+            var add = Particle("VFX_Additive", soft, true);
+            var root = new GameObject("MuzzleFlash");
+            var core = NewPs("Core", root.transform, add);
+            var m = core.main; m.duration = 0.1f; m.startLifetime = 0.07f; m.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.6f);
+            m.startColor = new Color(1f, 0.82f, 0.45f, 1f); m.startSpeed = 0f; m.maxParticles = 4;
+            var e = core.emission; e.SetBursts(new[] { new ParticleSystem.Burst(0f, 2) });
+            var sh = core.shape; sh.enabled = false;
+            var lights = core.lights; lights.enabled = true;
+            var lgo = new GameObject("FlashLightTemplate"); lgo.transform.SetParent(root.transform, false);
+            var light = lgo.AddComponent<Light>(); light.type = LightType.Point; light.color = new Color(1f, 0.7f, 0.35f); light.range = 6f; light.intensity = 4f; light.shadows = LightShadows.None;
+            lights.light = light; lights.ratio = 1f; lights.useParticleColor = false; lights.intensityMultiplier = 1f; lights.rangeMultiplier = 1f; lights.maxLights = 1;
+            lgo.SetActive(false);
+
+            var sparks = NewPs("Sparks", root.transform, add);
+            var sm = sparks.main; sm.duration = 0.15f; sm.startLifetime = new ParticleSystem.MinMaxCurve(0.08f, 0.2f); sm.startSpeed = new ParticleSystem.MinMaxCurve(4f, 9f);
+            sm.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.07f); sm.startColor = new Color(1f, 0.7f, 0.3f, 1f); sm.maxParticles = 16;
+            var se = sparks.emission; se.SetBursts(new[] { new ParticleSystem.Burst(0f, 10) });
+            var ss = sparks.shape; ss.shapeType = ParticleSystemShapeType.Cone; ss.angle = 14f; ss.radius = 0.01f;
+            var sr = sparks.GetComponent<ParticleSystemRenderer>(); sr.renderMode = ParticleSystemRenderMode.Stretch; sr.lengthScale = 3f;
+            return Save(root, VfxDir + "/MuzzleFlash.prefab");
+        }
+
+        public static GameObject BuildSmoke(Texture2D soft)
+        {
+            var alpha = Particle("VFX_Alpha", soft, false);
+            var root = new GameObject("GunSmoke");
+            var ps = NewPs("Smoke", root.transform, alpha);
+            var m = ps.main; m.duration = 0.3f; m.startLifetime = new ParticleSystem.MinMaxCurve(1.2f, 2.0f); m.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.7f);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.14f); m.gravityModifier = -0.04f; m.maxParticles = 20;
+            m.startRotation = new ParticleSystem.MinMaxCurve(0f, 6.28f);
+            var e = ps.emission; e.SetBursts(new[] { new ParticleSystem.Burst(0f, 8) });
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 18f; sh.radius = 0.01f;
+            var col = ps.colorOverLifetime; col.enabled = true; col.color = Fade(new Color(0.82f, 0.8f, 0.76f), 0.45f);
+            var sz = ps.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.5f, 1f, 2.5f));
+            return Save(root, VfxDir + "/GunSmoke.prefab");
+        }
+
+        public static GameObject BuildImpact(Texture2D soft, string name, Color dust, Color chips, int dustCount)
+        {
+            var alpha = Particle("VFX_Alpha", soft, false);
+            var root = new GameObject(name);
+            var d = NewPs("Dust", root.transform, alpha);
+            var m = d.main; m.duration = 0.2f; m.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1.1f); m.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 2.2f);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.18f); m.startColor = dust; m.gravityModifier = 0.02f; m.maxParticles = 30;
+            var e = d.emission; e.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)dustCount) });
+            var sh = d.shape; sh.shapeType = ParticleSystemShapeType.Hemisphere; sh.radius = 0.08f;
+            var col = d.colorOverLifetime; col.enabled = true; col.color = Fade(Color.white, 0.8f);
+            var sz = d.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.6f, 1f, 2f));
+
+            var c = NewPs("Chips", root.transform, alpha);
+            var cm = c.main; cm.duration = 0.2f; cm.startLifetime = new ParticleSystem.MinMaxCurve(0.4f, 0.8f); cm.startSpeed = new ParticleSystem.MinMaxCurve(2f, 6f);
+            cm.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.05f); cm.startColor = chips; cm.gravityModifier = 1.6f; cm.maxParticles = 20;
+            var ce = c.emission; ce.SetBursts(new[] { new ParticleSystem.Burst(0f, 12) });
+            var cs = c.shape; cs.shapeType = ParticleSystemShapeType.Cone; cs.angle = 35f; cs.radius = 0.04f;
+            return Save(root, VfxDir + "/" + name + ".prefab");
+        }
+
+        public static GameObject BuildBullet()
+        {
+            var root = new GameObject("Bullet");
+            root.AddComponent<Bullet>();
+            var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            core.name = "Core"; Object.DestroyImmediate(core.GetComponent<Collider>());
+            core.transform.SetParent(root.transform, false);
+            core.transform.localScale = new Vector3(0.035f, 0.035f, 0.18f);
+            core.GetComponent<Renderer>().sharedMaterial = Unlit("Bullet_Glow", new Color(1f, 0.85f, 0.45f));
+            core.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var trail = root.AddComponent<TrailRenderer>();
+            trail.time = 0.18f; trail.minVertexDistance = 0.05f; trail.widthMultiplier = 0.05f;
+            trail.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f));
+            trail.sharedMaterial = Particle("VFX_Additive", SoftCircle(), true);
+            trail.colorGradient = Fade(new Color(1f, 0.8f, 0.45f), 1f);
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return Save(root, PrefabDir + "/Bullet.prefab");
+        }
+
+        static GameObject Save(GameObject go, string path)
+        {
+            var p = PrefabUtility.SaveAsPrefabAsset(go, path);
+            Object.DestroyImmediate(go);
+            return p;
+        }
+    }
+}
