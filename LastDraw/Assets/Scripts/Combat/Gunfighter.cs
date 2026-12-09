@@ -31,6 +31,8 @@ namespace LastDraw
         [SerializeField, Min(1f)] private float maxHealth = 100f;
         [SerializeField, Min(0.1f)] private float drawClipLength = 0.533f;
         [SerializeField, Range(0f, 1f)] private float gunToHandFraction = 0.3f;
+        [SerializeField, Range(30f, 85f)] private float crouchAngle = 70f;
+        [SerializeField, Min(0.05f)] private float crouchBlendSeconds = 0.2f;
 
         public string DisplayName => displayName;
         public Animator Animator => animator;
@@ -50,6 +52,12 @@ namespace LastDraw
         public event Action<Gunfighter> Died;
         public event Action<Gunfighter, Bullet> Fired;
 
+        public bool IsCrouched => crouchTarget > 0.5f;
+        public float CrouchAmount => crouchAmount;
+
+        private float crouchAmount;
+        private float crouchTarget;
+        private Coroutine duckRoutine;
         private int nextGun;
         private Coroutine drawRoutine;
 
@@ -60,8 +68,55 @@ namespace LastDraw
             PlaceGuns(false);
         }
 
+        /// <summary>Crouches for <paramref name="holdSeconds"/> (real time) then stands up again.</summary>
+        public void Duck(float holdSeconds)
+        {
+            if (IsDead) return;
+            if (duckRoutine != null) StopCoroutine(duckRoutine);
+            duckRoutine = StartCoroutine(DuckRoutine(holdSeconds));
+        }
+
+        private IEnumerator DuckRoutine(float holdSeconds)
+        {
+            crouchTarget = 1f;
+            float t = 0f;
+            while (t < holdSeconds) { t += Time.unscaledDeltaTime; yield return null; }
+            crouchTarget = 0f;
+            duckRoutine = null;
+        }
+
+        // Applied after the Animator so the squat sits on top of whatever clip is playing. Uses unscaled time so it stays quick in slow motion.
+        private void LateUpdate()
+        {
+            if (IsDead) { crouchTarget = 0f; crouchAmount = 0f; return; }
+            crouchAmount = Mathf.MoveTowards(crouchAmount, crouchTarget, Time.unscaledDeltaTime / crouchBlendSeconds);
+            if (crouchAmount <= 0.001f || animator == null || !animator.isHuman) return;
+
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            Transform thighL = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg), thighR = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            Transform calfL = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg), calfR = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+            Transform footL = animator.GetBoneTransform(HumanBodyBones.LeftFoot), footR = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            if (hips == null || thighL == null || thighR == null || calfL == null || calfR == null || footL == null || footR == null) return;
+
+            float angle = crouchAngle * crouchAmount;
+            Vector3 right = transform.right;
+            float legLength = Vector3.Distance(thighL.position, calfL.position) + Vector3.Distance(calfL.position, footL.position);
+            Quaternion keepFootL = footL.rotation, keepFootR = footR.rotation;
+
+            hips.position -= Vector3.up * legLength * (1f - Mathf.Cos(angle * Mathf.Deg2Rad));
+            thighL.rotation = Quaternion.AngleAxis(-angle, right) * thighL.rotation;
+            thighR.rotation = Quaternion.AngleAxis(-angle, right) * thighR.rotation;
+            calfL.rotation = Quaternion.AngleAxis(2f * angle, right) * calfL.rotation;
+            calfR.rotation = Quaternion.AngleAxis(2f * angle, right) * calfR.rotation;
+            footL.rotation = keepFootL;
+            footR.rotation = keepFootR;
+        }
+
         public void ResetForDuel()
         {
+            if (duckRoutine != null) StopCoroutine(duckRoutine);
+            duckRoutine = null;
+            crouchAmount = crouchTarget = 0f;
             if (drawRoutine != null) StopCoroutine(drawRoutine);
             drawRoutine = null;
             Health = maxHealth;
@@ -84,7 +139,7 @@ namespace LastDraw
             switch (zone)
             {
                 case AimZone.Head: return HeadPoint.position;
-                case AimZone.Legs: return transform.position + Vector3.up * 0.65f;
+                case AimZone.Legs: return transform.position + Vector3.up * 0.5f;
                 default: return ChestPoint.position;
             }
         }

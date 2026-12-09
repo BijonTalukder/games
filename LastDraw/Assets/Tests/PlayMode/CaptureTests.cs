@@ -53,7 +53,7 @@ namespace LastDraw.Tests
             Set(manager, "resultDelay", 4.5f);
             // Render the HUD into the camera frames so the UI can be inspected too.
             var canvas = Object.FindFirstObjectByType<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = Camera.main; canvas.planeDistance = 1f;
+            canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = Camera.main; canvas.planeDistance = 0.15f;
             if (System.Environment.GetEnvironmentVariable("CAPTURE_AIM") == "head")
             {
                 manager.RandomSource = () => 0f;
@@ -67,6 +67,10 @@ namespace LastDraw.Tests
             float tapAt = -1f;
             while (Time.realtimeSinceStartup - t0 < 30f)
             {
+                if (!tapped && enemyWins && System.Environment.GetEnvironmentVariable("CAPTURE_DUCK") == "1" && manager.State == DuelState.Draw)
+                {
+                    manager.HandleDuck(); tapped = true;
+                }
                 if (!tapped && manager.State == DuelState.Draw && !enemyWins)
                 {
                     if (tapAt < 0f) tapAt = Time.realtimeSinceStartup + 0.9f;

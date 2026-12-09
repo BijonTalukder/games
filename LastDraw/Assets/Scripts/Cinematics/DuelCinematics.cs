@@ -44,6 +44,33 @@ namespace LastDraw
         private Bullet trackedBullet;
         private float shotStart;
 
+        public enum GunfightView { Auto, OverShoulder, Side }
+
+        private GunfightView view = GunfightView.Auto;
+        private DuelUI duelUi;
+
+        public GunfightView View => view;
+
+        /// <summary>CAM button: Auto (cuts) -> over-the-shoulder -> side view.</summary>
+        public void CycleView()
+        {
+            view = (GunfightView)(((int)view + 1) % 3);
+            if (duelUi != null) duelUi.SetCamLabel(view == GunfightView.Auto ? "AUTO" : view == GunfightView.OverShoulder ? "SHOULDER" : "SIDE");
+            if (manager != null && manager.State == DuelState.Draw && CurrentShot.StartsWith("Gunfight"))
+            {
+                if (sequence != null) StopCoroutine(sequence);
+                ApplyGunfightView(0.3f);
+            }
+        }
+
+        private void ApplyGunfightView(float blend)
+        {
+            if (view == GunfightView.OverShoulder && manager.PlayerFighter != null && manager.EnemyFighter != null)
+                SetShot("GunfightOverShoulder", OverShoulder(manager.PlayerFighter, manager.EnemyFighter), blend);
+            else
+                SetShot("GunfightSide", SideWide(1f, 0f), blend);
+        }
+
         private Vector3 Center => arenaCenter != null ? arenaCenter.position : Vector3.zero;
 
         private void Start()
@@ -53,6 +80,8 @@ namespace LastDraw
             if (manager == null) manager = FindFirstObjectByType<DuelManager>();
             if (manager == null || cam == null) { enabled = false; return; }
 
+            duelUi = FindFirstObjectByType<DuelUI>();
+            if (duelUi != null) duelUi.CamPressed += CycleView;
             manager.StateChanged += OnState;
             manager.ShotFired += OnShotFired;
             manager.ShotResolved += OnShotResolved;
@@ -64,6 +93,7 @@ namespace LastDraw
 
         private void OnDestroy()
         {
+            if (duelUi != null) duelUi.CamPressed -= CycleView;
             if (manager == null) return;
             manager.StateChanged -= OnState;
             manager.ShotFired -= OnShotFired;
@@ -206,9 +236,19 @@ namespace LastDraw
             yield return Real(0.3f);
             SetShot("DrawHandOutlaw", HandCam(e), 0f);
             yield return Real(0.25f);
-            SetShot("GunfightOverShoulder", OverShoulder(p, e), 0.12f);
-            yield return Real(0.7f);
-            SetShot("GunfightSide", SideWide(1f, 0f), 0.35f);
+            if (view == GunfightView.Side)
+            {
+                SetShot("GunfightSide", SideWide(1f, 0f), 0.2f);
+            }
+            else
+            {
+                SetShot("GunfightOverShoulder", OverShoulder(p, e), 0.12f);
+                if (view == GunfightView.Auto)
+                {
+                    yield return Real(0.7f);
+                    SetShot("GunfightSide", SideWide(1f, 0f), 0.35f);
+                }
+            }
         }
 
         private IEnumerator BulletSequence()
@@ -220,7 +260,7 @@ namespace LastDraw
         private IEnumerator MissSequence()
         {
             yield return Real(0.45f);
-            if (manager.State == DuelState.Draw) SetShot("GunfightSide", SideWide(1f, 0f), 0.4f);
+            if (manager.State == DuelState.Draw) ApplyGunfightView(0.4f);
         }
 
         private IEnumerator ImpactSequence(Gunfighter shooter, Gunfighter victim)
@@ -252,7 +292,7 @@ namespace LastDraw
             }
             else
             {
-                SetShot("GunfightSide", SideWide(1f, 0f), 0.4f);
+                ApplyGunfightView(0.4f);
             }
         }
 

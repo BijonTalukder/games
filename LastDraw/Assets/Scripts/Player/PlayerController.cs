@@ -8,6 +8,8 @@ namespace LastDraw
     {
         [SerializeField] private DuelManager duelManager;
         [SerializeField] private Transform visual;
+        [Tooltip("When off, only the SHOOT button fires (a stray tap cannot cause a false start).")]
+        [SerializeField] private bool tapAnywhere = true;
         [SerializeField] private float shotKickAngle = 9f;
         [SerializeField] private float shotKickDuration = 0.18f;
 
@@ -23,7 +25,7 @@ namespace LastDraw
         private void Update()
         {
             if (duelManager == null) return;
-            if (duelManager.IntroPlaying) return;
+            if (duelManager.IntroPlaying || !tapAnywhere) return;
 
             if (Input.touchCount > 0)
             {
@@ -32,7 +34,7 @@ namespace LastDraw
                     Touch touch = Input.GetTouch(i);
                     if (touch.phase == TouchPhase.Began && !IsPointerOverUI(touch.fingerId))
                     {
-                        duelManager.HandlePlayerTap(touch.position);
+                        duelManager.HandlePlayerTap();
                         return;
                     }
                 }
@@ -41,7 +43,7 @@ namespace LastDraw
 
             if (Input.GetMouseButtonDown(0) && !IsPointerOverUI(-1))
             {
-                duelManager.HandlePlayerTap(Input.mousePosition);
+                duelManager.HandlePlayerTap();
             }
         }
 

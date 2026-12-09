@@ -295,6 +295,9 @@ namespace LastDraw.Tests
                 lowest = Mathf.Min(lowest, Time.timeScale);
                 yield return null;
             }
+            // the kill-cam slow motion starts when the bullet lands, so keep sampling for a moment
+            float sampleEnd = Time.realtimeSinceStartup + 2.5f;
+            while (Time.realtimeSinceStartup < sampleEnd) { lowest = Mathf.Min(lowest, Time.timeScale); yield return null; }
             Assert.AreEqual(AimZone.Head, manager.LastAimZone);
             Assert.IsTrue(manager.EnemyFighter.IsDead);
             Assert.Less(lowest, 0.1f, "Headshot slow motion is deeper than a body shot");
@@ -329,16 +332,101 @@ namespace LastDraw.Tests
         }
 
         [UnityTest]
-        public IEnumerator TapPositionPicksHeadBodyOrLegs()
+        public IEnumerator AimButtonsSelectZoneAndShootButtonFires()
         {
             yield return Load(1f, 0f, 60f);
             manager.RandomSource = () => 0f;
+            var ui = Object.FindFirstObjectByType<DuelUI>();
+            var buttons = (UnityEngine.UI.Button[])typeof(DuelUI).GetField("aimButtons", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ui);
+            Assert.AreEqual(3, buttons.Length, "HEAD / BODY / LEGS buttons exist");
             yield return WaitState(manager, DuelState.Draw, 5f);
-            yield return WaitFor(() => director.CurrentShot == "GunfightOverShoulder" || director.CurrentShot == "GunfightSide", 6f, "gunfight camera");
-            var cam = Camera.main;
-            Vector3 head = cam.WorldToScreenPoint(manager.EnemyFighter.ZonePoint(AimZone.Head));
-            manager.HandlePlayerTap(new Vector2(head.x, head.y));
-            Assert.AreEqual(AimZone.Head, manager.LastAimZone);
+            Assert.IsTrue(ui.IsShootButtonVisible);
+            buttons[0].onClick.Invoke();
+            Assert.AreEqual(AimZone.Head, manager.PlayerAimZone);
+            buttons[2].onClick.Invoke();
+            Assert.AreEqual(AimZone.Legs, manager.PlayerAimZone);
+            var shoot = (UnityEngine.UI.Button)typeof(DuelUI).GetField("shootButton", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ui);
+            shoot.onClick.Invoke();
+            Assert.AreEqual(AimZone.Legs, manager.LastAimZone);
+            yield return WaitFor(() => manager.PlayerHits == 1, 8f, "hit from the SHOOT button");
+        }
+
+        [UnityTest]
+        public IEnumerator DuckingMakesTheOutlawsBulletPassOverhead()
+        {
+            yield return Load(0f, 1f, 0.3f);                       // the Sheriff never fires; the Outlaw aims straight at the chest
+            manager.ShotFired += (shooter, victim, bullet) => { if (shooter == manager.EnemyFighter) manager.HandleDuck(); };
+            yield return WaitFor(() => manager.EnemyMisses == 1 || manager.State == DuelState.Defeat, 12f, "Outlaw bullet resolution");
+            Assert.AreEqual(1, manager.EnemyMisses, "The bullet should miss a ducking Sheriff");
+            Assert.IsFalse(manager.PlayerFighter.IsDead);
+            Assert.AreEqual(100f, manager.PlayerFighter.Health, 0.01f);
+        }
+
+        [UnityTest]
+        public IEnumerator DuckLowersTheSheriffThenStandsBackUp()
+        {
+            yield return Load(0f, 0f, 60f);
+            yield return WaitState(manager, DuelState.Draw, 6f);
+            var sheriff = manager.PlayerFighter;
+            float standing = sheriff.HeadPoint.position.y;
+            manager.HandleDuck();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Assert.IsTrue(sheriff.IsCrouched);
+            Assert.Less(sheriff.HeadPoint.position.y, standing - 0.3f, "Head drops when crouching");
+            yield return new WaitForSecondsRealtime(1.4f);
+            Assert.IsFalse(sheriff.IsCrouched);
+            Assert.AreEqual(standing, sheriff.HeadPoint.position.y, 0.1f, "Stands back up");
+        }
+
+        [UnityTest]
+        public IEnumerator DuckButtonOnlyShowsDuringTheGunfight()
+        {
+            yield return Load(1f, 0f, 60f, 100f, 0f, 0.05f, 1.2f);
+            var ui = Object.FindFirstObjectByType<DuelUI>();
+            yield return WaitState(manager, DuelState.Countdown, 5f);
+            Assert.IsFalse(ui.IsDuckButtonVisible);
+            yield return WaitState(manager, DuelState.Draw, 6f);
+            Assert.IsTrue(ui.IsDuckButtonVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator CountdownShowsThreeTwoOneBeforeDraw()
+        {
+            yield return Load(1f, 0f, 60f, 100f, 0f, 0.05f, 3f);
+            var ui = Object.FindFirstObjectByType<DuelUI>();
+            var label = (TMPro.TMP_Text)typeof(DuelUI).GetField("feedbackLabel", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ui);
+            Assert.IsNotNull(label, "feedback label is wired");
+            var seen = new System.Collections.Generic.List<string>();
+            float end = Time.realtimeSinceStartup + 6f;
+            while (manager.State != DuelState.Draw && Time.realtimeSinceStartup < end)
+            {
+                if (label.gameObject.activeSelf && (seen.Count == 0 || seen[seen.Count - 1] != label.text)) seen.Add(label.text);
+                yield return null;
+            }
+            Assert.AreEqual(DuelState.Draw, manager.State);
+            CollectionAssert.AreEqual(new[] { "3", "2", "1" }, seen);
+        }
+
+        [UnityTest]
+        public IEnumerator CamButtonSwitchesBetweenAutoShoulderAndSideView()
+        {
+            yield return Load(0f, 0f, 60f);
+            var ui = Object.FindFirstObjectByType<DuelUI>();
+            yield return WaitState(manager, DuelState.Draw, 6f);
+            Assert.IsTrue(ui.IsCamButtonVisible);
+            yield return WaitFor(() => director.CurrentShot == "GunfightSide", 4f, "auto gunfight cut");
+            var cam = (UnityEngine.UI.Button)typeof(DuelUI).GetField("camButton", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ui);
+            cam.onClick.Invoke();
+            Assert.AreEqual(DuelCinematics.GunfightView.OverShoulder, director.View);
+            Assert.AreEqual("GunfightOverShoulder", director.CurrentShot);
+            Vector3 shoulderPos = director.Camera.transform.position;
+            cam.onClick.Invoke();
+            Assert.AreEqual(DuelCinematics.GunfightView.Side, director.View);
+            Assert.AreEqual("GunfightSide", director.CurrentShot);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Assert.Greater((director.Camera.transform.position - shoulderPos).magnitude, 1f, "Camera really moved to the side view");
+            cam.onClick.Invoke();
+            Assert.AreEqual(DuelCinematics.GunfightView.Auto, director.View);
         }
     }
 }

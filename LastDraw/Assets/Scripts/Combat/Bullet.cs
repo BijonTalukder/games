@@ -80,6 +80,7 @@ namespace LastDraw
         private bool TryHit(Vector3 origin, float distance, out RaycastHit best)
         {
             best = default;
+            Physics.SyncTransforms();   // crouching fighters move their hurtboxes in LateUpdate
             var hits = Physics.RaycastAll(origin, Direction, distance, ~0, QueryTriggerInteraction.Collide);
             HitBuffer.Clear();
             HitBuffer.AddRange(hits);

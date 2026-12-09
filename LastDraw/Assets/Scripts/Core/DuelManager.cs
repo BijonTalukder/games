@@ -28,6 +28,7 @@ namespace LastDraw
         [SerializeField, Min(0f)] private float refireDelay = 0.5f;
         [SerializeField, Min(0.2f)] private float missOffset = 1.15f;
         [SerializeField] private bool cinematicIntro = false;
+        [SerializeField] private bool showCountdownNumbers = false;   // on-screen 3, 2, 1 before DRAW!
 
         [Header("Startup")]
         [SerializeField] private bool autoStart = true;
@@ -48,7 +49,7 @@ namespace LastDraw
         /// <summary>Source of [0,1) rolls for accuracy. Tests may replace it for deterministic results.</summary>
         public Func<float> RandomSource { get; set; }
 
-        /// <summary>Where the player's next shot is aimed (set by tapping the Outlaw; the SHOOT button uses Chest).</summary>
+        /// <summary>Where the player's shots are aimed. Chosen with the HEAD / BODY / LEGS buttons and kept until changed.</summary>
         public AimZone PlayerAimZone { get; set; } = AimZone.Chest;
         public AimZone LastAimZone { get; private set; } = AimZone.Chest;
         public const float HeadAccuracyFactor = 0.7f;
@@ -105,6 +106,8 @@ namespace LastDraw
             if (ui != null)
             {
                 ui.ShootPressed += HandleUiShoot;
+                ui.AimChosen += HandleAimChosen;
+                ui.DuckPressed += HandleDuck;
                 ui.RestartPressed += StartDuel;
             }
 
@@ -123,6 +126,8 @@ namespace LastDraw
             if (ui != null)
             {
                 ui.ShootPressed -= HandleUiShoot;
+                ui.AimChosen -= HandleAimChosen;
+                ui.DuckPressed -= HandleDuck;
                 ui.RestartPressed -= StartDuel;
             }
 
@@ -132,6 +137,17 @@ namespace LastDraw
         private void OnDisable()
         {
             SlowMotion.ResetImmediate();
+        }
+
+        private void HandleAimChosen(AimZone zone) => PlayerAimZone = zone;
+
+        /// <summary>The Sheriff crouches. A bullet already in the air then passes overhead.</summary>
+        public void HandleDuck()
+        {
+            if (!UsesBullets || IntroPlaying) return;
+            if (State != DuelState.Draw && State != DuelState.Shooting) return;
+            if (playerFighter.IsDead) return;
+            playerFighter.Duck(1.2f);
         }
 
         private void HandleUiShoot()
@@ -156,6 +172,8 @@ namespace LastDraw
 
             SlowMotion.ResetImmediate();
             ShotInFlight = false;
+            PlayerAimZone = AimZone.Chest;
+            LastAimZone = AimZone.Chest;
             PlayerHits = EnemyHits = PlayerMisses = EnemyMisses = 0;
             playerCanFireAt = 0f;
             if (UsesBullets)
@@ -172,34 +190,6 @@ namespace LastDraw
 
             SetState(sessionId, DuelState.Preparing);
             StartCoroutine(RunDuel(sessionId));
-        }
-
-        /// <summary>Tap at a screen position: the closest of head / body / legs of the Outlaw becomes the aim zone.</summary>
-        public void HandlePlayerTap(Vector2 screenPosition)
-        {
-            if (State == DuelState.Draw && UsesBullets && !shotResolved)
-            {
-                PlayerAimZone = PickZone(screenPosition);
-                if (ui != null && Time.time >= playerCanFireAt)
-                    ui.ShowFeedback(PlayerAimZone == AimZone.Head ? "HEAD" : PlayerAimZone == AimZone.Legs ? "LEGS" : "BODY", new Color(1f, 0.9f, 0.6f));
-            }
-            HandlePlayerTap();
-        }
-
-        private AimZone PickZone(Vector2 screenPosition)
-        {
-            var cam = Camera.main;
-            if (cam == null || enemyFighter == null) return AimZone.Chest;
-            AimZone best = AimZone.Chest;
-            float bestDist = Mathf.Max(140f, Screen.height * 0.18f);
-            foreach (AimZone zone in new[] { AimZone.Head, AimZone.Chest, AimZone.Legs })
-            {
-                Vector3 sp = cam.WorldToScreenPoint(enemyFighter.ZonePoint(zone));
-                if (sp.z <= 0f) continue;
-                float d = Vector2.Distance(screenPosition, new Vector2(sp.x, sp.y));
-                if (d < bestDist) { bestDist = d; best = zone; }
-            }
-            return best;
         }
 
         public void HandlePlayerTap()
@@ -247,7 +237,20 @@ namespace LastDraw
             if (audioManager != null) audioManager.PlayCountdownCue();
 
             LastCountdownDelay = UnityEngine.Random.Range(countdownDelayRange.x, countdownDelayRange.y);
-            yield return new WaitForSeconds(LastCountdownDelay);
+            if (showCountdownNumbers && ui != null && LastCountdownDelay >= 0.3f)
+            {
+                float step = LastCountdownDelay / 3f;
+                for (int n = 3; n >= 1; n--)
+                {
+                    ui.ShowCountdownNumber(n);
+                    if (audioManager != null) audioManager.PlayDrawClick();
+                    yield return new WaitForSeconds(step);
+                }
+            }
+            else
+            {
+                yield return new WaitForSeconds(LastCountdownDelay);
+            }
 
             if (!IsSessionActive(session) || State != DuelState.Countdown) yield break;
 
@@ -345,7 +348,7 @@ namespace LastDraw
             if (zone == AimZone.Head) accuracy *= HeadAccuracyFactor;
             else if (zone == AimZone.Legs) accuracy = Mathf.Min(1f, accuracy * LegAccuracyFactor);
             float damage = zone == AimZone.Legs ? damagePerHit * LegDamageFactor : damagePerHit;
-            if (byPlayer) { LastAimZone = zone; PlayerAimZone = AimZone.Chest; }
+            if (byPlayer) LastAimZone = zone;
             bool aimedHit = Roll() < accuracy;
 
             if (byPlayer)

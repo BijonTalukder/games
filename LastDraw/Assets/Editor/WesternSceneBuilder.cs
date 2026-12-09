@@ -60,6 +60,15 @@ namespace LastDraw.Editor
             SetFloat(manager, "resultDelay", 3.4f);
             SetFloat(manager, "prepareDuration", 7f);
             SetBool(manager, "cinematicIntro", true);
+            SetBool(manager, "showCountdownNumbers", true);
+            var cdSo = new SerializedObject(manager); cdSo.FindProperty("countdownDelayRange").vector2Value = new Vector2(3f, 3f); cdSo.ApplyModifiedPropertiesWithoutUndo();
+            var enemyAiComp = enemy.GetComponent<EnemyAI>();
+            var eso = new SerializedObject(enemyAiComp);
+            eso.FindProperty("reactionTimeRange").vector2Value = new Vector2(1.0f, 1.6f);   // phone-friendly: time to pick an aim zone and tap
+            eso.ApplyModifiedPropertiesWithoutUndo();
+            var pso = new SerializedObject(player.GetComponent<PlayerController>());
+            pso.FindProperty("tapAnywhere").boolValue = false;
+            pso.ApplyModifiedPropertiesWithoutUndo();
 
             var vfxGo = new GameObject("DuelVfx");
             var vfx = vfxGo.AddComponent<DuelVfx>();
@@ -194,8 +203,10 @@ namespace LastDraw.Editor
             AddHurtbox(anim, HumanBodyBones.Chest, 0.21f, 1f, fighter, Vector3.zero);
             AddHurtbox(anim, HumanBodyBones.Spine, 0.2f, 1f, fighter, Vector3.zero);
             AddHurtbox(anim, HumanBodyBones.Hips, 0.2f, 1f, fighter, Vector3.zero);
-            AddHurtbox(anim, HumanBodyBones.RightUpperLeg, 0.12f, 0.8f, fighter, Vector3.zero);
-            AddHurtbox(anim, HumanBodyBones.LeftUpperLeg, 0.12f, 0.8f, fighter, Vector3.zero);
+            AddHurtbox(anim, HumanBodyBones.RightUpperLeg, 0.12f, 1f, fighter, Vector3.zero);
+            AddHurtbox(anim, HumanBodyBones.LeftUpperLeg, 0.12f, 1f, fighter, Vector3.zero);
+            AddHurtbox(anim, HumanBodyBones.RightLowerLeg, 0.13f, 1f, fighter, Vector3.zero);
+            AddHurtbox(anim, HumanBodyBones.LeftLowerLeg, 0.13f, 1f, fighter, Vector3.zero);
             Debug.Log("[LastDraw] " + display + " built; chestPt=" + chestPt.position + " head=" + headPt.position + " handSock=" + handSocks[0].position);
             return fighter;
         }
@@ -318,6 +329,79 @@ namespace LastDraw.Editor
             Label("EnemyName", hud, "OUTLAW", 30, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-190, -90), new Vector2(300, 40), TextAlignmentOptions.MidlineRight, new Color(1f, 0.92f, 0.75f));
             SetRef(h, "player", pf); SetRef(h, "enemy", ef); SetRef(h, "playerFill", pFill); SetRef(h, "enemyFill", eFill);
 
+            // Game-style circular buttons: aim selector (left) and a big SHOOT button (right), like mobile action games.
+            var fillSprite = WesternAssets.CircleFill(); var ringSprite = WesternAssets.CircleRing();
+            var shootRt = (RectTransform)FindDeep(ui.transform, "ShootButton");
+            var bar = shootRt.parent;
+            Image Child(string name, Transform parent, Sprite sp, Color c, Vector2 amin, Vector2 amax)
+            {
+                var g = new GameObject(name, typeof(RectTransform), typeof(Image));
+                var r = (RectTransform)g.transform; r.SetParent(parent, false);
+                r.anchorMin = amin; r.anchorMax = amax; r.offsetMin = r.offsetMax = Vector2.zero;
+                var im = g.GetComponent<Image>(); im.sprite = sp; im.color = c; im.raycastTarget = false; im.preserveAspect = true;
+                return im;
+            }
+            void Circle(RectTransform rt, Vector2 anchor, Vector2 pos, float size, Color fill, Color ring, Sprite icon, float iconFrac, string caption, float capSize)
+            {
+                for (int i = rt.childCount - 1; i >= 0; i--) Object.DestroyImmediate(rt.GetChild(i).gameObject);
+                rt.anchorMin = rt.anchorMax = anchor; rt.pivot = anchor; rt.anchoredPosition = pos; rt.sizeDelta = new Vector2(size, size);
+                var im = rt.GetComponent<Image>(); im.sprite = fillSprite; im.type = Image.Type.Simple; im.color = fill; im.preserveAspect = true;
+                var sh = rt.GetComponent<Shadow>(); if (sh != null) Object.DestroyImmediate(sh);
+                var btn = rt.GetComponent<Button>(); var cols = btn.colors; cols.highlightedColor = new Color(1.1f, 1.1f, 1.1f); cols.pressedColor = new Color(0.7f, 0.7f, 0.7f); btn.colors = cols;
+                Child("Ring", rt, ringSprite, ring, Vector2.zero, Vector2.one);
+                if (icon != null)
+                {
+                    float m = (1f - iconFrac) * 0.5f;
+                    float yOff = string.IsNullOrEmpty(caption) ? 0f : 0.07f;
+                    Child("Icon", rt, icon, Color.white, new Vector2(m, m + yOff), new Vector2(1f - m, 1f - m + yOff));
+                }
+                if (!string.IsNullOrEmpty(caption))
+                {
+                    var t = Label("Caption", rt, caption, capSize, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, capSize * 0.9f), new Vector2(0, capSize * 1.4f), TextAlignmentOptions.Center, Color.white);
+                    t.fontStyle = FontStyles.Bold;
+                }
+            }
+            Circle(shootRt, new Vector2(1f, 0f), new Vector2(-70f, 50f), 250f, new Color(0.45f, 0.06f, 0.04f, 0.8f), new Color(1f, 0.55f, 0.4f, 1f), WesternAssets.CrosshairIcon(), 0.6f, null, 0);
+            var shootLabel = shootRt.Find("Label"); if (shootLabel != null) shootLabel.gameObject.SetActive(false);
+
+            var aimButtons = new Button[3];
+            string[] aimNames = { "HEAD", "BODY", "LEGS" };
+            for (int i = 0; i < 3; i++)
+            {
+                var go = new GameObject("Aim" + aimNames[i], typeof(RectTransform), typeof(Image), typeof(Button));
+                var rt = (RectTransform)go.transform; rt.SetParent(bar, false);
+                go.GetComponent<Button>().targetGraphic = go.GetComponent<Image>();
+                Circle(rt, new Vector2(0f, 0f), new Vector2(60f + i * 190f, 60f), 172f, new Color(0f, 0f, 0f, 0.5f), new Color(1f, 1f, 1f, 0.85f), WesternAssets.AimIcon(i), 0.62f, aimNames[i], 26f);
+                aimButtons[i] = go.GetComponent<Button>();
+            }
+            var duckGo = new GameObject("DuckButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            var duckRt = (RectTransform)duckGo.transform; duckRt.SetParent(bar, false);
+            duckGo.GetComponent<Button>().targetGraphic = duckGo.GetComponent<Image>();
+            Circle(duckRt, new Vector2(1f, 0f), new Vector2(-360f, 60f), 172f, new Color(0.05f, 0.12f, 0.2f, 0.65f), new Color(0.55f, 0.8f, 1f, 1f), WesternAssets.DuckIcon(), 0.55f, "DUCK", 26f);
+            var duckSo = new SerializedObject(ui); duckSo.FindProperty("duckButton").objectReferenceValue = duckGo.GetComponent<Button>(); duckSo.ApplyModifiedPropertiesWithoutUndo();
+            duckGo.SetActive(false);
+            var camGo = new GameObject("CamButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            var camRt = (RectTransform)camGo.transform; camRt.SetParent(bar, false);
+            camGo.GetComponent<Button>().targetGraphic = camGo.GetComponent<Image>();
+            Circle(camRt, new Vector2(1f, 0f), new Vector2(-95f, 320f), 140f, new Color(0f, 0f, 0f, 0.5f), new Color(1f, 1f, 1f, 0.85f), WesternAssets.CameraIcon(), 0.5f, "AUTO", 22f);
+            var camSo = new SerializedObject(ui); camSo.FindProperty("camButton").objectReferenceValue = camGo.GetComponent<Button>(); camSo.ApplyModifiedPropertiesWithoutUndo();
+            camGo.SetActive(false);
+            var restartRt = (RectTransform)FindDeep(ui.transform, "RestartButton");
+            Circle(restartRt, new Vector2(1f, 0f), new Vector2(-70f, 50f), 210f, new Color(0.25f, 0.17f, 0.08f, 0.85f), new Color(1f, 0.85f, 0.5f, 1f), null, 0f, null, 0);
+            var restartLabel = restartRt.GetComponentInChildren<TMP_Text>(true);
+            if (restartLabel == null) restartLabel = Label("Label", restartRt, "RESTART", 36, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Color.white);
+            restartLabel.text = "RESTART"; restartLabel.fontSize = 36; restartLabel.alignment = TextAlignmentOptions.Center;
+            var barImg = bar.GetComponent<Image>(); if (barImg != null) barImg.color = new Color(0f, 0f, 0f, 0f);
+
+            var uiSo = new SerializedObject(ui);
+            var arr = uiSo.FindProperty("aimButtons"); arr.arraySize = 3;
+            for (int i = 0; i < 3; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = aimButtons[i];
+            uiSo.ApplyModifiedPropertiesWithoutUndo();
+
+            var rounded = WesternAssets.RoundedSprite();
+            foreach (var bg in hud.GetComponentsInChildren<Image>(true))
+                if (bg.name.EndsWith("Bg")) { bg.sprite = rounded; bg.type = Image.Type.Sliced; bg.pixelsPerUnitMultiplier = 5f; }
+
             var feedback = Label("FeedbackLabel", canvas.transform, "", 72, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1200, 120), TextAlignmentOptions.Center, Color.white);
             feedback.fontStyle = FontStyles.Bold;
             SetRef(ui, "feedbackLabel", feedback);
@@ -325,6 +409,12 @@ namespace LastDraw.Editor
             Label("Credits", canvas.transform,
                 "Sheriff model: \"Cowboy – western 01\" by ALTEREGO, CC BY 4.0 (decimated, rigged, recoloured) · Colt Navy by Steven Jurriaans, CC BY 4.0 (decimated, re-oriented) · Animation base: Quaternius UAL2 (CC0) · Poly Haven (CC0)",
                 16, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 16), new Vector2(-40, 36), TextAlignmentOptions.Center, new Color(1f, 0.9f, 0.75f, 0.7f));
+        }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            foreach (var c in t.GetComponentsInChildren<Transform>(true)) if (c.name == name) return c;
+            return null;
         }
 
         // ------------------------------------------------------------------ URP

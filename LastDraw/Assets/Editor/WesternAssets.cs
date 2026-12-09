@@ -105,6 +105,127 @@ namespace LastDraw.Editor
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
+        /// <summary>9-sliced rounded-rectangle sprite used for every button and bar background.</summary>
+        public static Sprite RoundedSprite()
+        {
+            const string path = "Assets/Art/UI/rounded_rect.png";
+            EnsureFolder("Assets/Art/UI");
+            if (!File.Exists(path))
+            {
+                const int n = 96; const float r = 32f;
+                var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float px = Mathf.Abs(x + 0.5f - n / 2f) - (n / 2f - r);
+                        float py = Mathf.Abs(y + 0.5f - n / 2f) - (n / 2f - r);
+                        float d = new Vector2(Mathf.Max(px, 0f), Mathf.Max(py, 0f)).magnitude + Mathf.Min(Mathf.Max(px, py), 0f) - r;
+                        t.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(0.5f - d)));
+                    }
+                File.WriteAllBytes(path, t.EncodeToPNG());
+                Object.DestroyImmediate(t);
+                AssetDatabase.ImportAsset(path);
+            }
+            var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (imp.textureType != TextureImporterType.Sprite || imp.spriteBorder.x < 1f)
+            {
+                imp.textureType = TextureImporterType.Sprite;
+                imp.spriteImportMode = SpriteImportMode.Single;
+                imp.spriteBorder = new Vector4(32f, 32f, 32f, 32f);
+                imp.alphaIsTransparency = true;
+                imp.mipmapEnabled = false;
+                imp.textureCompression = TextureImporterCompression.Uncompressed;
+                imp.filterMode = FilterMode.Bilinear;
+                imp.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+        // ---------------------------------------------------------------- game-style button art (generated, no third-party content)
+        static Sprite GenSprite(string name, int n, System.Func<float, float, Color> f)
+        {
+            string path = "Assets/Art/UI/" + name + ".png";
+            EnsureFolder("Assets/Art/UI");
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                    t.SetPixel(x, y, f((x + 0.5f) / n * 2f - 1f, (y + 0.5f) / n * 2f - 1f));
+            File.WriteAllBytes(path, t.EncodeToPNG());
+            Object.DestroyImmediate(t);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            imp.textureType = TextureImporterType.Sprite;
+            imp.spriteImportMode = SpriteImportMode.Single;
+            imp.alphaIsTransparency = true;
+            imp.mipmapEnabled = false;
+            imp.textureCompression = TextureImporterCompression.Uncompressed;
+            imp.filterMode = FilterMode.Bilinear;
+            imp.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+        static float BoxSd(float x, float y, float cx, float cy, float hx, float hy)
+        {
+            float dx = Mathf.Abs(x - cx) - hx, dy = Mathf.Abs(y - cy) - hy;
+            return new Vector2(Mathf.Max(dx, 0f), Mathf.Max(dy, 0f)).magnitude + Mathf.Min(Mathf.Max(dx, dy), 0f);
+        }
+
+        public static Sprite CircleFill() => GenSprite("btn_circle", 256, (x, y) => new Color(1, 1, 1, Mathf.Clamp01((1f - Mathf.Sqrt(x * x + y * y)) * 128f)));
+        public static Sprite CircleRing() => GenSprite("btn_ring", 256, (x, y) =>
+            new Color(1, 1, 1, Mathf.Clamp01((0.045f - Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 0.955f)) * 128f)));
+
+        /// <summary>Human silhouette with one zone (0 head, 1 body, 2 legs) highlighted.</summary>
+        public static Sprite AimIcon(int zone)
+        {
+            string[] names = { "icon_aim_head", "icon_aim_body", "icon_aim_legs" };
+            return GenSprite(names[zone], 128, (x, y) =>
+            {
+                float head = (new Vector2(x, y - 0.68f).magnitude - 0.21f);
+                float torso = BoxSd(x, y, 0f, 0.22f, 0.27f, 0.33f) - 0.03f;
+                float armL = BoxSd(x, y, -0.4f, 0.18f, 0.07f, 0.3f) - 0.03f;
+                float armR = BoxSd(x, y, 0.4f, 0.18f, 0.07f, 0.3f) - 0.03f;
+                float legL = BoxSd(x, y, -0.13f, -0.55f, 0.1f, 0.38f) - 0.03f;
+                float legR = BoxSd(x, y, 0.13f, -0.55f, 0.1f, 0.38f) - 0.03f;
+                float body = Mathf.Min(torso, Mathf.Min(armL, armR));
+                float legs = Mathf.Min(legL, legR);
+                float all = Mathf.Min(Mathf.Min(head, body), legs);
+                float zoneSd = zone == 0 ? head : zone == 1 ? body : legs;
+                float a = Mathf.Clamp01(0.5f - all * 64f);
+                if (a <= 0f) return new Color(0, 0, 0, 0);
+                bool hot = Mathf.Clamp01(0.5f - zoneSd * 64f) > 0.5f;
+                return hot ? new Color(1f, 0.32f, 0.2f, a) : new Color(0.85f, 0.85f, 0.85f, a * 0.55f);
+            });
+        }
+
+        public static Sprite DuckIcon() => GenSprite("icon_duck", 128, (x, y) =>
+        {
+            float a = 0f;
+            foreach (float c in new[] { 0.28f, -0.22f })
+                if (Mathf.Abs(x) < 0.62f) a = Mathf.Max(a, Mathf.Clamp01((0.11f - Mathf.Abs(y - (c + 0.85f * Mathf.Abs(x)))) * 64f));
+            return new Color(1f, 1f, 1f, a);
+        });
+
+        public static Sprite CameraIcon() => GenSprite("icon_camera", 128, (x, y) =>
+        {
+            float body = BoxSd(x, y, 0f, -0.05f, 0.72f, 0.42f) - 0.08f;
+            float bump = BoxSd(x, y, -0.3f, 0.45f, 0.25f, 0.1f) - 0.04f;
+            float lens = new Vector2(x, y + 0.05f).magnitude;
+            float solid = Mathf.Clamp01(0.5f - Mathf.Min(body, bump) * 64f);
+            float hole = Mathf.Clamp01((0.3f - lens) * 64f);
+            float ring = Mathf.Clamp01((0.06f - Mathf.Abs(lens - 0.32f)) * 64f);
+            return new Color(1, 1, 1, Mathf.Clamp01(solid * (1f - hole) + ring));
+        });
+
+        public static Sprite CrosshairIcon() => GenSprite("icon_crosshair", 128, (x, y) =>
+        {
+            float r = Mathf.Sqrt(x * x + y * y);
+            float ring = Mathf.Clamp01((0.075f - Mathf.Abs(r - 0.58f)) * 64f);
+            float tickH = (Mathf.Abs(y) < 0.05f && Mathf.Abs(x) > 0.38f && Mathf.Abs(x) < 0.95f) ? 1f : 0f;
+            float tickV = (Mathf.Abs(x) < 0.05f && Mathf.Abs(y) > 0.38f && Mathf.Abs(y) < 0.95f) ? 1f : 0f;
+            float dot = Mathf.Clamp01((0.09f - r) * 64f);
+            return new Color(1, 1, 1, Mathf.Max(Mathf.Max(ring, Mathf.Max(tickH, tickV)), dot));
+        });
+
         public static Material Unlit(string name, Color color)
         {
             EnsureFolder(MatDir);

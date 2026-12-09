@@ -1,7 +1,7 @@
 # Last Draw — Prototype Report
 
 **APK:** `LastDraw/Builds/Android/LastDraw.apk` (45.6 MB, arm64-v8a IL2CPP, Unity 6000.0.85f2, build result: Success)
-**Not verified:** installing/running the APK on a physical Android device (none was attached). Wireless-debug install is the next step.
+**Verified on a Pixel 7 (USB):** installs, launches, no crash in logcat; HUD, 3-2-1 countdown, DRAW!, DUCK, DEFEAT/RESTART seen in on-device screenshots. Frame rate not yet measured.
 
 ## What the prototype is
 Two rigged, textured cowboys (Sheriff = player, Outlaw = AI with two revolvers) stand face to face on a western street.
@@ -18,10 +18,10 @@ Checked in frames: both characters textured and posed, both draw and shoot (Outl
 body-impact particles, death fall, victory pose, VICTORY/DEFEAT banner, health bars draining, RESTART button, credits line.
 
 ## Tests (Unity PlayMode, run headless with a GPU)
-25 tests: **24 passed, 0 failed, 1 skipped** (the skipped one is the screenshot harness, active only when `CAPTURE_DIR` is set).
+33 tests: **32 passed, 0 failed, 1 skipped** (the skipped one is the screenshot harness, active only when `CAPTURE_DIR` is set).
 * 11 original `DuelFlowTests` pass. Their `ConfigureDuel` helper now also sets both accuracies to 1 so timing tests stay deterministic
   (the shipped scene uses 0.8 / 0.55 for drama). No assertions were weakened.
-* 13 new `GunfightTests`: player bullet kills Outlaw; Outlaw bullet kills Sheriff; both characters shoot (Sheriff 1 revolver, Outlaw 2);
+* 21 new `GunfightTests` (incl. aim zones/headshot, DUCK dodge, 3-2-1 countdown, aim/SHOOT buttons): player bullet kills Outlaw; Outlaw bullet kills Sheriff; both characters shoot (Sheriff 1 revolver, Outlaw 2);
   miss keeps duel going and allows another shot; partial damage needs 3 hits; direct Hurtbox/raycast hit and miss; restart restores
   health/pose/time scale; slow motion engages and restores; restart during slow motion; scene reload during slow motion;
   UI/health bar stays live during slow motion; camera director cuts through all expected shots; intro shots and input gating.
