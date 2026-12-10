@@ -22,7 +22,7 @@ namespace LastDraw.Editor
 
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
+                scenes = new[] { "Assets/Scenes/ExplorationScene.unity", ScenePath },
                 locationPathName = OutputPath,
                 target = BuildTarget.Android,
                 options = BuildOptions.None

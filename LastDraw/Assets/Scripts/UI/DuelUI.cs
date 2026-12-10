@@ -14,6 +14,7 @@ namespace LastDraw
         [SerializeField] private TMP_Text feedbackLabel;
         [SerializeField] private Button shootButton;
         [SerializeField] private Button restartButton;
+        [SerializeField] private RectTransform aimMarker;
         [SerializeField] private Button duckButton;
         [SerializeField] private Button camButton;
         [SerializeField] private Button[] aimButtons = new Button[0];   // Head, Body, Legs
@@ -48,6 +49,14 @@ namespace LastDraw
             if (camButton != null) camButton.onClick.AddListener(() => CamPressed?.Invoke());
             SetDuckVisible(false);
             SelectAim(AimZone.Chest);
+        }
+
+        /// <summary>Red crosshair that sits on the zone of the Outlaw the next shot will go to.</summary>
+        public void SetAimMarker(Vector2 screenPosition, bool visible)
+        {
+            if (aimMarker == null) return;
+            if (aimMarker.gameObject.activeSelf != visible) aimMarker.gameObject.SetActive(visible);
+            if (visible) aimMarker.position = screenPosition;
         }
 
         public void SetCamLabel(string text)

@@ -58,7 +58,7 @@ namespace LastDraw.Editor
             SetFloat(manager, "enemyAccuracy", 0.55f);
             SetFloat(manager, "damagePerHit", 100f);
             SetFloat(manager, "resultDelay", 3.4f);
-            SetFloat(manager, "prepareDuration", 7f);
+            SetFloat(manager, "prepareDuration", 3.5f);
             SetBool(manager, "cinematicIntro", true);
             SetBool(manager, "showCountdownNumbers", true);
             var cdSo = new SerializedObject(manager); cdSo.FindProperty("countdownDelayRange").vector2Value = new Vector2(3f, 3f); cdSo.ApplyModifiedPropertiesWithoutUndo();
@@ -78,6 +78,12 @@ namespace LastDraw.Editor
             Environment.Build();
             SetupCameraAndLook(manager, pf, ef);
             SetupHud(manager, pf, ef);
+            {
+                var hookUi = Object.FindFirstObjectByType<DuelUI>();
+                var hookFont = ((TMP_Text)new SerializedObject(hookUi).FindProperty("titleLabel").objectReferenceValue).font;
+                var hook = new GameObject("MissionHook").AddComponent<DuelMissionHook>();
+                hook.Setup(manager, WesternAssets.RoundedSprite(), hookFont);
+            }
             TuneUrp();
 
             EditorSceneManager.MarkSceneDirty(scene);
@@ -251,16 +257,7 @@ namespace LastDraw.Editor
             SetRef(dir, "audioManager", Object.FindFirstObjectByType<AudioManager>()); SetRef(dir, "arenaCenter", center);
 
             var sun = RenderSettings.sun != null ? RenderSettings.sun : Object.FindFirstObjectByType<Light>();
-            if (sun != null)
-            {
-                sun.transform.rotation = Quaternion.Euler(24f, 250f, 0f);
-                sun.color = new Color(1f, 0.66f, 0.4f);
-                sun.intensity = 2.3f;
-                RenderSettings.ambientSkyColor = new Color(0.62f, 0.46f, 0.44f); RenderSettings.ambientEquatorColor = new Color(0.46f, 0.33f, 0.29f); RenderSettings.ambientGroundColor = new Color(0.2f, 0.14f, 0.1f);
-                sun.shadows = LightShadows.Soft;
-                sun.shadowStrength = 0.85f;
-                sun.shadowBias = 0.05f; sun.shadowNormalBias = 0.4f;
-            }
+            WesternLook.ApplyLighting(sun);
 
             WesternAssets.EnsureFolder("Assets/Settings");
             string path = "Assets/Settings/DuelPostFX.asset";
@@ -269,10 +266,7 @@ namespace LastDraw.Editor
             AssetDatabase.CreateAsset(profile, path);
             var dof = profile.Add<DepthOfField>(true);
             dof.mode.Override(DepthOfFieldMode.Gaussian); dof.gaussianStart.Override(9f); dof.gaussianEnd.Override(40f); dof.gaussianMaxRadius.Override(1.2f);
-            var bloom = profile.Add<Bloom>(true); bloom.threshold.Override(1.0f); bloom.intensity.Override(0.35f); bloom.scatter.Override(0.6f);
-            var vig = profile.Add<Vignette>(true); vig.intensity.Override(0.32f); vig.smoothness.Override(0.45f);
-            var grade = profile.Add<ColorAdjustments>(true); grade.saturation.Override(12f); grade.contrast.Override(14f); grade.colorFilter.Override(new Color(1f, 0.93f, 0.84f));
-            var tone = profile.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.Neutral);
+            WesternLook.AddGrade(profile);
             EditorUtility.SetDirty(profile);
 
             var volGo = new GameObject("PostFX Volume");
@@ -380,6 +374,13 @@ namespace LastDraw.Editor
             Circle(duckRt, new Vector2(1f, 0f), new Vector2(-360f, 60f), 172f, new Color(0.05f, 0.12f, 0.2f, 0.65f), new Color(0.55f, 0.8f, 1f, 1f), WesternAssets.DuckIcon(), 0.55f, "DUCK", 26f);
             var duckSo = new SerializedObject(ui); duckSo.FindProperty("duckButton").objectReferenceValue = duckGo.GetComponent<Button>(); duckSo.ApplyModifiedPropertiesWithoutUndo();
             duckGo.SetActive(false);
+            var markerGo = new GameObject("AimMarker", typeof(RectTransform), typeof(Image));
+            var markerRt = (RectTransform)markerGo.transform; markerRt.SetParent(ui.transform, false);
+            markerRt.anchorMin = markerRt.anchorMax = Vector2.zero; markerRt.pivot = new Vector2(0.5f, 0.5f); markerRt.sizeDelta = new Vector2(120f, 120f);
+            var markerImg = markerGo.GetComponent<Image>(); markerImg.sprite = WesternAssets.CrosshairIcon(); markerImg.color = new Color(1f, 0.25f, 0.18f, 0.95f); markerImg.raycastTarget = false;
+            markerGo.transform.SetAsFirstSibling();
+            var markerSo = new SerializedObject(ui); markerSo.FindProperty("aimMarker").objectReferenceValue = markerRt; markerSo.ApplyModifiedPropertiesWithoutUndo();
+            markerGo.SetActive(false);
             var camGo = new GameObject("CamButton", typeof(RectTransform), typeof(Image), typeof(Button));
             var camRt = (RectTransform)camGo.transform; camRt.SetParent(bar, false);
             camGo.GetComponent<Button>().targetGraphic = camGo.GetComponent<Image>();
@@ -405,6 +406,18 @@ namespace LastDraw.Editor
             var feedback = Label("FeedbackLabel", canvas.transform, "", 72, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1200, 120), TextAlignmentOptions.Center, Color.white);
             feedback.fontStyle = FontStyles.Bold;
             SetRef(ui, "feedbackLabel", feedback);
+
+            // way back to the exploration scene (bottom centre, away from the aim / shoot thumbs)
+            var exploreGo = new GameObject("ExploreButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(SceneButton));
+            var exploreRt = (RectTransform)exploreGo.transform; exploreRt.SetParent(canvas.transform, false);
+            exploreRt.anchorMin = exploreRt.anchorMax = new Vector2(0.5f, 0f); exploreRt.pivot = new Vector2(0.5f, 0f);
+            exploreRt.anchoredPosition = new Vector2(0f, 90f); exploreRt.sizeDelta = new Vector2(320f, 76f);
+            var exploreImg = exploreGo.GetComponent<Image>(); exploreImg.sprite = WesternAssets.RoundedSprite(); exploreImg.type = Image.Type.Sliced; exploreImg.pixelsPerUnitMultiplier = 5f;
+            exploreImg.color = new Color(0.25f, 0.17f, 0.08f, 0.8f);
+            exploreGo.GetComponent<Button>().targetGraphic = exploreImg;
+            var exploreSo = new SerializedObject(exploreGo.GetComponent<SceneButton>()); exploreSo.FindProperty("sceneName").stringValue = "ExplorationScene"; exploreSo.ApplyModifiedPropertiesWithoutUndo();
+            var exploreLabel = Label("Label", exploreRt, "BACK TO TOWN", 28, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, TextAlignmentOptions.Center, Color.white);
+            exploreLabel.fontStyle = FontStyles.Bold;
 
             Label("Credits", canvas.transform,
                 "Sheriff model: \"Cowboy – western 01\" by ALTEREGO, CC BY 4.0 (decimated, rigged, recoloured) · Colt Navy by Steven Jurriaans, CC BY 4.0 (decimated, re-oriented) · Animation base: Quaternius UAL2 (CC0) · Poly Haven (CC0)",

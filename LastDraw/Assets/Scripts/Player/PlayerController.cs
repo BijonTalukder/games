@@ -24,8 +24,16 @@ namespace LastDraw
 
         private void Update()
         {
-            if (duelManager == null) return;
-            if (duelManager.IntroPlaying || !tapAnywhere) return;
+            if (duelManager == null || InputGate.IsBlocked) return;
+            if (duelManager.IntroPlaying)
+            {
+                bool tapped = Input.GetMouseButtonDown(0);
+                for (int i = 0; i < Input.touchCount; i++) tapped |= Input.GetTouch(i).phase == TouchPhase.Began;
+                if (tapped) duelManager.SkipIntro();
+                return;
+            }
+            AimByTouch();
+            if (!tapAnywhere) return;
 
             if (Input.touchCount > 0)
             {
@@ -76,6 +84,19 @@ namespace LastDraw
 
             visual.localRotation = baseRotation;
             kickRoutine = null;
+        }
+
+        /// <summary>Holding or dragging a finger (or the mouse) over the Outlaw moves the aim to the nearest of head / body / legs.</summary>
+        private void AimByTouch()
+        {
+            if (Input.touchCount > 0)
+            {
+                Touch t = Input.GetTouch(0);
+                if (t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled && !IsPointerOverUI(t.fingerId))
+                    duelManager.AimAtScreenPoint(t.position);
+                return;
+            }
+            if (Input.GetMouseButton(0) && !IsPointerOverUI(-1)) duelManager.AimAtScreenPoint(Input.mousePosition);
         }
 
         private static bool IsPointerOverUI(int pointerId)

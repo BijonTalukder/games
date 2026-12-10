@@ -141,6 +141,36 @@ namespace LastDraw
 
         private void HandleAimChosen(AimZone zone) => PlayerAimZone = zone;
 
+        /// <summary>Moves the aim to whichever zone (head / body / legs) of the Outlaw is closest to a screen point.</summary>
+        public void AimAtScreenPoint(Vector2 screenPosition)
+        {
+            if (!UsesBullets || (State != DuelState.Countdown && State != DuelState.Draw)) return;
+            var cam = Camera.main;
+            if (cam == null) return;
+            AimZone best = PlayerAimZone;
+            float bestDist = Mathf.Max(160f, Screen.height * 0.2f);
+            foreach (AimZone zone in new[] { AimZone.Head, AimZone.Chest, AimZone.Legs })
+            {
+                Vector3 sp = cam.WorldToScreenPoint(enemyFighter.ZonePoint(zone));
+                if (sp.z <= 0f) continue;
+                float d = Vector2.Distance(screenPosition, new Vector2(sp.x, sp.y));
+                if (d < bestDist) { bestDist = d; best = zone; }
+            }
+            if (best == PlayerAimZone) return;
+            PlayerAimZone = best;
+            if (ui != null) ui.SelectAim(best);
+        }
+
+        private void LateUpdate()
+        {
+            if (ui == null || !UsesBullets) return;
+            var cam = Camera.main;
+            bool show = cam != null && !IntroPlaying && (State == DuelState.Countdown || State == DuelState.Draw) && !enemyFighter.IsDead;
+            if (!show) { ui.SetAimMarker(Vector2.zero, false); return; }
+            Vector3 sp = cam.WorldToScreenPoint(enemyFighter.ZonePoint(PlayerAimZone));
+            ui.SetAimMarker(new Vector2(sp.x, sp.y), sp.z > 0f);
+        }
+
         /// <summary>The Sheriff crouches. A bullet already in the air then passes overhead.</summary>
         public void HandleDuck()
         {
@@ -219,11 +249,28 @@ namespace LastDraw
             ResolveEnemyWin(session, "The stranger was faster.");
         }
 
+        private bool introSkipped;
+        public event System.Action IntroSkipped;
+
+        /// <summary>Ends the opening camera tour early (a tap during the introduction).</summary>
+        public void SkipIntro()
+        {
+            if (!IntroPlaying || introSkipped) return;
+            introSkipped = true;
+            IntroSkipped?.Invoke();
+        }
+
         private IEnumerator RunDuel(int session)
         {
             if (prepareDuration > 0f)
             {
-                yield return new WaitForSeconds(prepareDuration);
+                introSkipped = false;
+                float waited = 0f;
+                while (waited < prepareDuration && !introSkipped)
+                {
+                    waited += Time.deltaTime;
+                    yield return null;
+                }
             }
 
             if (!IsSessionActive(session) || State != DuelState.Preparing) yield break;

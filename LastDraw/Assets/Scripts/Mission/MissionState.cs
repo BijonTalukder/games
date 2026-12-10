@@ -1,0 +1,39 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace LastDraw
+{
+    public enum MissionStage { FindHouse, HouseFound, SilasDuel, Complete }
+
+    /// <summary>Mission 01 progress that survives scene loads (town to duel and back): stage, story flags, checkpoint.</summary>
+    public static class MissionState
+    {
+        public static MissionStage Stage = MissionStage.FindHouse;
+        public static readonly HashSet<string> Flags = new HashSet<string>();
+        public static readonly HashSet<string> Dead = new HashSet<string>();             // outlaws killed so far
+        public static readonly HashSet<string> DeadAtCheckpoint = new HashSet<string>(); // restored when Jack dies
+        public static Vector3 HouseReturn; public static float HouseReturnYaw; public static bool HasHouseReturn;   // where the door is, for LEAVE HOUSE
+        public static bool HasCheckpoint;
+        public static Vector3 Checkpoint;
+        public static float CheckpointYaw;
+
+        public static void Reset()
+        {
+            Stage = MissionStage.FindHouse; Flags.Clear(); Dead.Clear(); DeadAtCheckpoint.Clear(); HasCheckpoint = false; HasHouseReturn = false;
+        }
+        public static void SetFlag(string f) { Flags.Add(f); }
+        public static bool Has(string f) => Flags.Contains(f);
+        public static void SaveCheckpoint(Vector3 pos, float yaw = 0f) { HasCheckpoint = true; Checkpoint = pos; CheckpointYaw = yaw; DeadAtCheckpoint.Clear(); foreach (var d in Dead) DeadAtCheckpoint.Add(d); }
+
+        public static string Objective(MissionStage s)
+        {
+            switch (s)
+            {
+                case MissionStage.FindHouse: return "Find Jack's old house";
+                case MissionStage.HouseFound: return "Silas Reed is waiting at the end of the street";
+                case MissionStage.SilasDuel: return "Face Silas Reed";
+                default: return "Mission complete";
+            }
+        }
+    }
+}

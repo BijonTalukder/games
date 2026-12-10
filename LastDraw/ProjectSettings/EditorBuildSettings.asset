@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/ExplorationScene.unity
+    guid: 82c20deff38f198e4952ae294cd38962
+  - enabled: 1
     path: Assets/Scenes/DuelScene.unity
     guid: 9c53122c83e6d57258fabacf049216a5
   m_configObjects:

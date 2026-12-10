@@ -1,0 +1,37 @@
+# LAST DRAW — Asset Catalog
+
+*All assets are free; only CC0 or CC-BY 4.0 are accepted. NC, ND, paid or unclear licenses are rejected. CC-BY items are credited in `CREDITS.md` and the in-game credits line.*
+
+## In the project now
+
+| Asset | Source / author | License | Used for | Changes |
+|---|---|---|---|---|
+| Cowboy – western 01 | ALTEREGO (Sketchfab) | CC BY 4.0 | Sheriff (Jack) and the base of the Outlaw | Decimated, re-rigged, recolored Outlaw, long coat, second holster |
+| Colt Navy revolver | Steven Jurriaans (Sketchfab) | CC BY 4.0 | All revolvers | Decimated (~14k tris), re-oriented, muzzle marker |
+| Universal Animation Library 2 | Quaternius | CC0 | Skeleton and base poses; duel clips authored procedurally in Blender | — |
+| House (glb), quaternius_house.glb | Quaternius (file name "quaternius_cc0-house-1085"; CC0 taken from the name, source page not yet confirmed) | CC0 | Background house at the street end, imported with glTFast | 19.7k tris |
+| Barrels, crate, bucket, mud/plank textures, Qwantani Dusk HDRI | Poly Haven | CC0 | Props, sky | — |
+| Buildings, mesas, cacti, UI icons, VFX sprites, all audio | Generated in this project | — | — | — |
+
+**Rejected:** "Cowboy" black-coat model by Kefla (CC BY-NC-ND), Poly Molly "Free License" model.
+
+## Missing for the planned campaign
+
+| Need | Needed by | Source ideas (must be CC0 / CC-BY) |
+|---|---|---|
+| Walk, run, jump, crouch-walk, roll, reload, hit-from-behind, aim-walk clips | M01 | Quaternius UAL2 (already downloaded, only duel clips used so far) |
+| NPC characters (townsfolk, bartender, deputy, Sarah, Daniel, Kane, Silas, Voss) | M01–M10 | Quaternius packs, Kenney, Mixamo is **not** acceptable (license terms), generated variants of the cowboy mesh with different textures |
+| Interior kit: house, saloon, sheriff's office, jail, church, mine | M01–M08 | Poly Haven (CC0) props, Kenney kits, Blender-built boxes |
+| Wagons, carts, hitching posts, lamps, windmill, well, wanted posters | M01 | Poly Haven, Quaternius, Kenney |
+| Horse + animations | M04 (optional) | Quaternius animals (CC0) |
+| Real sound effects: gunshot, reload, footsteps, wind, ambience, horse | M01 onward | Freesound CC0 filter, Kenney audio, OpenGameArt CC0 |
+| Western music loops | M01 onward | OpenGameArt / Incompetech-style CC0 or CC-BY (credit required) |
+| Voice | Later | Text-only dialogue in the first version; no voice acting |
+| Fonts | M01 | Google Fonts OFL (e.g. a western display face) |
+| Documents and photograph textures | M01 | Generated in Blender / Texture generation, no third-party |
+
+## Known asset issues
+- The Outlaw coat texture has red patches; the Sheriff face texture is blocky.
+- Revolver meshes are too heavy for several enemies on screen.
+- Audio is entirely synthesised; replace with CC0 recordings before the first public build.
+- Each new third-party file must be added to this table and `CREDITS.md` the day it is imported.

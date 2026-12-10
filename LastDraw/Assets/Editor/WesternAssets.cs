@@ -205,6 +205,21 @@ namespace LastDraw.Editor
             return new Color(1f, 1f, 1f, a);
         });
 
+        public static Sprite JumpIcon() => GenSprite("icon_jump", 128, (x, y) =>
+        {
+            float head = (Mathf.Abs(x) < 0.62f) ? Mathf.Clamp01((0.1f - Mathf.Abs(y - (0.45f - 0.8f * Mathf.Abs(x)))) * 64f) : 0f;
+            float stem = (Mathf.Abs(x) < 0.09f && y > -0.6f && y < 0.4f) ? 1f : 0f;
+            return new Color(1f, 1f, 1f, Mathf.Max(head, stem));
+        });
+
+        public static Sprite SprintIcon() => GenSprite("icon_sprint", 128, (x, y) =>
+        {
+            float a = 0f;
+            foreach (float cx in new[] { -0.05f, 0.45f })
+                if (Mathf.Abs(y) < 0.6f) a = Mathf.Max(a, Mathf.Clamp01((0.1f - Mathf.Abs(x - (cx - 0.8f * Mathf.Abs(y)))) * 64f));
+            return new Color(1f, 1f, 1f, a);
+        });
+
         public static Sprite CameraIcon() => GenSprite("icon_camera", 128, (x, y) =>
         {
             float body = BoxSd(x, y, 0f, -0.05f, 0.72f, 0.42f) - 0.08f;

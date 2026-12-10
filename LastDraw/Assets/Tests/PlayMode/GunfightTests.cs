@@ -256,9 +256,11 @@ namespace LastDraw.Tests
             yield return WaitState(manager, DuelState.Victory, 14f);
             yield return new WaitForSecondsRealtime(1.0f);
             var shots = director.ShotLog;
-            foreach (var expected in new[] { "SheriffEyes", "OutlawEyes", "SheriffHand", "OutlawHand", "BulletTracking", "BulletImpact", "DeathCam", "VictoryCam" })
+            foreach (var expected in new[] { "BulletImpact", "DeathCam", "VictoryCam" })
                 CollectionAssert.Contains(shots.ToList(), expected);
             Assert.Greater((director.Camera.transform.position - camAtDraw).magnitude, 0.5f, "Camera must have moved");
+            foreach (var closeUp in new[] { "SheriffEyes", "OutlawEyes", "SheriffHand", "OutlawHand", "DrawHandPlayer", "BulletTracking" })
+                CollectionAssert.DoesNotContain(shots.ToList(), closeUp, "No close-up cameras while the player is aiming");
         }
 
         [UnityTest]
@@ -279,6 +281,18 @@ namespace LastDraw.Tests
             CollectionAssert.Contains(shots, "SideWide");
         }
     
+        [UnityTest]
+        public IEnumerator TappingSkipsTheIntroduction()
+        {
+            yield return Load(1f, 0f, 60f, 100f, 6f);
+            yield return WaitFor(() => director.ShotLog.Count > 0, 2f, "first shot");
+            Assert.IsTrue(manager.IntroPlaying);
+            manager.SkipIntro();
+            yield return WaitState(manager, DuelState.Countdown, 1.5f);
+            CollectionAssert.DoesNotContain(director.ShotLog.ToList(), "OutlawCloseUp", "The rest of the tour was skipped");
+            Assert.IsTrue(director.ShotLog.Last().StartsWith("Gunfight") || director.ShotLog.Last() == "SideWide", "Skipping lands on the playing camera");
+        }
+
         // ------------------------------------------------------------------ aim zones
         [UnityTest]
         public IEnumerator HeadshotKillTriggersDeepSlowMotionAndHeadshotCam()
@@ -427,6 +441,29 @@ namespace LastDraw.Tests
             Assert.Greater((director.Camera.transform.position - shoulderPos).magnitude, 1f, "Camera really moved to the side view");
             cam.onClick.Invoke();
             Assert.AreEqual(DuelCinematics.GunfightView.Auto, director.View);
+        }
+
+        [UnityTest]
+        public IEnumerator TouchingTheOutlawMovesTheAimAndShowsTheMarker()
+        {
+            yield return Load(1f, 0f, 60f);
+            manager.RandomSource = () => 0f;
+            var ui = Object.FindFirstObjectByType<DuelUI>();
+            yield return WaitState(manager, DuelState.Draw, 6f);
+            yield return new WaitForSecondsRealtime(1.6f);          // let the gunfight camera settle
+            var cam = Camera.main;
+            Vector3 head = cam.WorldToScreenPoint(manager.EnemyFighter.ZonePoint(AimZone.Head));
+            manager.AimAtScreenPoint(new Vector2(head.x, head.y));
+            Assert.AreEqual(AimZone.Head, manager.PlayerAimZone);
+            Vector3 legs = cam.WorldToScreenPoint(manager.EnemyFighter.ZonePoint(AimZone.Legs));
+            manager.AimAtScreenPoint(new Vector2(legs.x, legs.y));
+            Assert.AreEqual(AimZone.Legs, manager.PlayerAimZone);
+            yield return null;
+            var marker = (RectTransform)typeof(DuelUI).GetField("aimMarker", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ui);
+            Assert.IsTrue(marker.gameObject.activeSelf, "Crosshair marker is visible on the Outlaw");
+            Vector3 now = cam.WorldToScreenPoint(manager.EnemyFighter.ZonePoint(AimZone.Legs));
+            Assert.Less(Vector2.Distance(marker.position, new Vector2(now.x, now.y)), 40f, "Marker sits on the aimed zone");
+            Assert.AreEqual(0, manager.PlayerShotsFired, "Aiming alone never fires");
         }
     }
 }

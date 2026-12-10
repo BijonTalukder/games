@@ -1,0 +1,552 @@
+using System.Collections;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace LastDraw.Tests
+{
+    /// <summary>Step 2: third-person exploration (movement, camera, jump, duck, touch controls, scene transitions). The duel tests are untouched.</summary>
+    public class ExplorationTests
+    {
+        private PlayerMover mover;
+        private ThirdPersonCamera tpc;
+        private ExplorationControls controls;
+        private ProceduralLocomotion loco;
+
+        // planted foot may move at most this fraction of the body speed (measured after the stride fix: walk 0.33, run 0.20, sprint 0.36; before: roughly 1)
+        private const float SlideLimitWalk = 0.5f;
+        private const float SlideLimitRun = 0.4f;
+        private const float SlideLimitSprint = 0.55f;
+
+        private IEnumerator Load()
+        {
+            Time.captureFramerate = 0;
+            SceneManager.LoadScene("ExplorationScene");
+            yield return null;
+            yield return null;
+            mover = Object.FindFirstObjectByType<PlayerMover>();
+            tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            controls = Object.FindFirstObjectByType<ExplorationControls>();
+            loco = Object.FindFirstObjectByType<ProceduralLocomotion>();
+            Assert.IsNotNull(mover); Assert.IsNotNull(tpc); Assert.IsNotNull(controls); Assert.IsNotNull(loco);
+            InputGate.Clear();   // tests drive input directly; the transition gate has its own tests
+            controls.OverrideMove = Vector2.zero;
+            float end = Time.realtimeSinceStartup + 3f;
+            while (!mover.IsGrounded && Time.realtimeSinceStartup < end) yield return null;
+            Assert.IsTrue(mover.IsGrounded, "Jack stands on the ground");
+        }
+
+        private static IEnumerator Wait(float seconds)
+        {
+            float end = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < end) yield return null;
+        }
+
+        private static IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
+
+        // ------------------------------------------------------------------ scene and movement
+        [UnityTest]
+        public IEnumerator SceneIsWiredAndJackIsOnTheGround()
+        {
+            yield return Load();
+            Assert.Less(mover.transform.position.y, 0.3f);
+            Assert.AreEqual(Gait.Idle, mover.CurrentGait);
+            Assert.IsNotNull(Camera.main);
+            Assert.AreSame(Camera.main.transform, tpc.transform);
+        }
+
+        [UnityTest]
+        public IEnumerator StandingStillStaysGroundedAndKeepsTheIdlePose()
+        {
+            yield return Load();
+            for (int i = 0; i < 90; i++)
+            {
+                yield return null;
+                Assert.IsTrue(mover.IsGrounded, "Standing still must stay grounded (frame " + i + ")");
+            }
+            Assert.Less(loco.AirBlend, 0.01f, "No jump tuck while standing");
+            Assert.AreEqual(Gait.Idle, mover.CurrentGait);
+        }
+
+        [UnityTest]
+        public IEnumerator JoystickForwardWalksAwayFromTheCamera()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            Vector3 start = mover.transform.position;
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(1.0f);
+            Vector3 d = mover.transform.position - start;
+            Assert.Greater(d.z, 1.5f, "Pushing forward moves along the camera heading (+Z)");
+            Assert.Less(Mathf.Abs(d.x), 0.5f);
+        }
+
+        [UnityTest]
+        public IEnumerator MovementFollowsTheCameraHeading()
+        {
+            yield return Load();
+            tpc.SetHeading(90f, 14f);
+            yield return null; yield return null;
+            Vector3 start = mover.transform.position;
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(0.9f);
+            Vector3 d = mover.transform.position - start;
+            Assert.Greater(d.x, 1.2f, "With the camera turned 90 degrees, forward is +X");
+            Assert.Less(Mathf.Abs(d.z), 0.6f);
+        }
+
+        [UnityTest]
+        public IEnumerator BodyTurnsTowardTheMovementDirection()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(1f, 0f);
+            yield return Wait(1.0f);
+            Assert.Greater(Vector3.Dot(mover.transform.forward, Vector3.right), 0.9f, "Jack faces +X when strafing right of the camera");
+        }
+
+        [UnityTest]
+        public IEnumerator WalkRunSprintAreDifferentSpeeds()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 0.4f);
+            yield return Wait(0.8f);
+            float walk = mover.PlanarSpeed;
+            Assert.AreEqual(Gait.Walk, mover.CurrentGait);
+            controls.OverrideMove = new Vector2(0f, 0.9f);
+            yield return Wait(0.9f);
+            float run = mover.PlanarSpeed;
+            controls.SetSprint(true);
+            yield return Wait(0.9f);
+            float sprint = mover.PlanarSpeed;
+            controls.SetSprint(false);
+            Assert.Greater(run, walk + 0.8f, "Run is faster than walk");
+            Assert.Greater(sprint, run + 0.8f, "Sprint is faster than run");
+        }
+
+        [UnityTest]
+        public IEnumerator JumpLeavesTheGroundAndLandsAgain()
+        {
+            yield return Load();
+            float y0 = mover.transform.position.y;
+            controls.QueueJump();
+            float peak = y0;
+            float end = Time.realtimeSinceStartup + 1.5f;
+            bool wasAir = false;
+            while (Time.realtimeSinceStartup < end)
+            {
+                yield return null;
+                peak = Mathf.Max(peak, mover.transform.position.y);
+                wasAir |= !mover.IsGrounded;
+            }
+            Assert.IsTrue(wasAir, "Jack was airborne");
+            Assert.Greater(peak - y0, 0.6f, "Jump height is visible");
+            Assert.Less(peak - y0, 1.5f);
+            Assert.IsTrue(mover.IsGrounded, "Jack lands");
+            Assert.AreEqual(1, mover.JumpCount);
+        }
+
+        [UnityTest]
+        public IEnumerator CannotJumpTwiceInTheAir()
+        {
+            yield return Load();
+            controls.QueueJump();
+            yield return Wait(0.25f);
+            Assert.IsFalse(mover.IsGrounded);
+            controls.QueueJump();
+            yield return Wait(0.2f);
+            Assert.AreEqual(1, mover.JumpCount, "No double jump");
+        }
+
+        [UnityTest]
+        public IEnumerator DuckLowersTheBodyAndSlowsDown()
+        {
+            yield return Load();
+            var cc = mover.GetComponent<CharacterController>();
+            float standing = cc.height;
+            controls.SetDuck(true);
+            yield return Wait(0.6f);
+            Assert.IsTrue(mover.IsCrouched);
+            Assert.Less(cc.height, standing - 0.4f, "Capsule shrinks while ducking");
+            Assert.AreEqual(Gait.Crouch, mover.CurrentGait);
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(0.8f);
+            Assert.Less(mover.PlanarSpeed, 1.6f, "Ducking limits speed");
+            controls.OverrideMove = Vector2.zero;
+            controls.SetDuck(false);
+            yield return Wait(0.7f);
+            Assert.IsFalse(mover.IsCrouched);
+            Assert.Greater(cc.height, standing - 0.05f, "Stands back up");
+        }
+
+        [UnityTest]
+        public IEnumerator CannotJumpWhileDucking()
+        {
+            yield return Load();
+            controls.SetDuck(true);
+            yield return Wait(0.4f);
+            controls.QueueJump();
+            yield return Wait(0.3f);
+            Assert.AreEqual(0, mover.JumpCount);
+            controls.SetDuck(false);
+        }
+
+        // ------------------------------------------------------------------ camera
+        [UnityTest]
+        public IEnumerator SwipeRotatesTheCameraAndClampsThePitch()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideLook = new Vector2(250f, 0f);
+            yield return null; yield return null;
+            Assert.Greater(tpc.Yaw, 20f, "Swiping right turns the camera right");
+            controls.OverrideLook = new Vector2(0f, -4000f);
+            yield return null; yield return null;
+            Assert.LessOrEqual(tpc.Pitch, 62.01f, "Pitch is clamped at the top");
+            controls.OverrideLook = new Vector2(0f, 9000f);
+            yield return null; yield return null;
+            Assert.GreaterOrEqual(tpc.Pitch, -18.01f, "Pitch is clamped at the bottom");
+        }
+
+        [UnityTest]
+        public IEnumerator CameraFollowsJack()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(1.2f);
+            float dist = Vector3.Distance(Camera.main.transform.position, mover.transform.position + Vector3.up * 1.5f);
+            Assert.Less(dist, 4.6f, "Camera stays near Jack while he moves");
+            Assert.Greater(dist, 1.5f);
+        }
+
+        [UnityTest]
+        public IEnumerator CameraPullsInFrontOfAWallInsteadOfClippingThroughIt()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 10f);
+            yield return Wait(0.5f);
+            float open = tpc.CurrentDistance;
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.position = mover.transform.position + new Vector3(0f, 1.5f, -1.4f);
+            wall.transform.localScale = new Vector3(8f, 5f, 0.3f);
+            yield return Wait(0.4f);
+            Assert.Less(tpc.CurrentDistance, open - 1.0f, "Camera moves closer when a wall is behind Jack");
+            Assert.Greater(Camera.main.transform.position.z, wall.transform.position.z - 0.01f, "Camera is in front of the wall");
+            Object.Destroy(wall);
+            yield return Wait(1.5f);
+            Assert.Greater(tpc.CurrentDistance, open - 0.6f, "Camera eases back out after the wall is gone");
+        }
+
+        [UnityTest]
+        public IEnumerator InvisibleBoundariesKeepTheMapSmall()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 1f);
+            controls.SetSprint(true);
+            yield return Wait(8f);
+            controls.SetSprint(false);
+            Assert.Less(mover.transform.position.z, 33f, "Jack cannot leave the street");
+        }
+
+        // ------------------------------------------------------------------ animation
+        [UnityTest]
+        public IEnumerator IdleHasNoStrideAndRunningDoes()
+        {
+            yield return Load();
+            yield return Wait(0.4f);
+            Assert.Less(loco.LastThighSwing, 1.0f, "Standing still: no stride");
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(1.2f);
+            Assert.Greater(loco.LastThighSwing, 20f, "Running swings the legs");
+            Assert.Greater(loco.MoveBlend, 0.9f);
+        }
+
+        [UnityTest]
+        public IEnumerator RunSwingsMoreThanWalk()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 0.4f);
+            yield return Wait(1.0f);
+            float walkSwing = loco.LastThighSwing;
+            controls.OverrideMove = new Vector2(0f, 1f);
+            controls.SetSprint(true);
+            yield return Wait(1.2f);
+            controls.SetSprint(false);
+            Assert.Greater(loco.RunBlend, 0.8f);
+            Assert.Greater(loco.LastThighSwing, walkSwing + 8f);
+        }
+
+        [UnityTest]
+        public IEnumerator JumpAndDuckBlendTheBodyPose()
+        {
+            yield return Load();
+            controls.QueueJump();
+            yield return Wait(0.3f);
+            Assert.Greater(loco.AirBlend, 0.7f, "Tucked pose in the air");
+            yield return Wait(1.2f);
+            Assert.Less(loco.AirBlend, 0.1f);
+            controls.SetDuck(true);
+            yield return Wait(0.6f);
+            Assert.Greater(loco.CrouchBlend, 0.9f, "Squat pose while ducking");
+            controls.SetDuck(false);
+        }
+
+        /// <summary>Slide ratio = world distance the planted foot moves / distance the body moves (per planted foot). 0 = perfectly planted.
+        /// Runs on a fixed 60 fps clock (Time.captureFramerate) so the result does not depend on how fast the test machine renders.</summary>
+        private IEnumerator MeasureSlide(int frames, System.Action<float> result)
+        {
+            var anim = mover.GetComponentInChildren<Animator>();
+            Transform fl = anim.GetBoneTransform(HumanBodyBones.LeftFoot), fr = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            yield return null;
+            var posL = new System.Collections.Generic.List<Vector3>(); var posR = new System.Collections.Generic.List<Vector3>(); var posB = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i <= frames; i++)
+            {
+                yield return null;
+                posL.Add(fl.position); posR.Add(fr.position); posB.Add(mover.transform.position);
+            }
+            // a foot counts as planted when it is within 2.5 cm of the lowest height it reaches in the window
+            float floor = float.MaxValue;
+            foreach (var v in posL) floor = Mathf.Min(floor, v.y);
+            foreach (var v in posR) floor = Mathf.Min(floor, v.y);
+            float foot = 0f, body = 0f; int planted = 0;
+            for (int i = 1; i < posB.Count; i++)
+            {
+                Vector3 bd = posB[i] - posB[i - 1]; bd.y = 0f; body += bd.magnitude;
+                foreach (var list in new[] { posL, posR })
+                {
+                    if (list[i].y < floor + 0.025f && list[i - 1].y < floor + 0.025f)
+                    {
+                        Vector3 d = list[i] - list[i - 1]; d.y = 0f; foot += d.magnitude; planted++;
+                    }
+                }
+            }
+            Debug.Log("[SLIDE] plantedFrames=" + planted + " foot=" + foot.ToString("F2") + " body=" + body.ToString("F2") + " speed=" + mover.PlanarSpeed.ToString("F2"));
+            float perFootBody = body * (planted / (float)Mathf.Max(1, frames));
+            result(perFootBody > 0.01f ? foot / perFootBody : 99f);
+        }
+
+        [UnityTest]
+        public IEnumerator FootSlidingStaysLimitedWhileWalkingAndRunning()
+        {
+            yield return Load();
+            Time.captureFramerate = 60;
+            float walk = 0f, run = 0f, sprint = 0f;
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 0.4f);
+            yield return Frames(40);
+            yield return MeasureSlide(90, v => walk = v);
+            controls.OverrideMove = new Vector2(0f, 0.9f);
+            yield return Frames(40);
+            yield return MeasureSlide(90, v => run = v);
+            controls.OverrideMove = new Vector2(0f, 1f); controls.SetSprint(true);
+            yield return Frames(40);
+            yield return MeasureSlide(90, v => sprint = v);
+            Time.captureFramerate = 0;
+            Debug.Log("[SLIDE] walk=" + walk.ToString("F2") + " run=" + run.ToString("F2") + " sprint=" + sprint.ToString("F2"));
+            Assert.Less(walk, SlideLimitWalk, "Walk slide ratio");
+            Assert.Less(run, SlideLimitRun, "Run slide ratio");
+            Assert.Less(sprint, SlideLimitSprint, "Sprint slide ratio");
+        }
+
+        // ------------------------------------------------------------------ touch controls
+        private static PointerEventData Pointer(int id, Vector2 pos, Vector2 delta = default) =>
+            new PointerEventData(EventSystem.current) { pointerId = id, position = pos, delta = delta };
+
+        [UnityTest]
+        public IEnumerator JoystickAndLookSwipeWorkWithTwoFingersAtOnce()
+        {
+            yield return Load();
+            controls.OverrideMove = null;
+            var joy = Object.FindFirstObjectByType<VirtualJoystick>();
+            var look = Object.FindFirstObjectByType<LookArea>();
+            Assert.IsNotNull(joy); Assert.IsNotNull(look);
+
+            var left = Pointer(0, new Vector2(300, 300));
+            ExecuteEvents.Execute(joy.gameObject, left, ExecuteEvents.pointerDownHandler);
+            left.position = new Vector2(300, 300 + 400f);               // drag far up: stick fully forward
+            ExecuteEvents.Execute(joy.gameObject, left, ExecuteEvents.dragHandler);
+            var right = Pointer(1, new Vector2(1500, 500), new Vector2(60, 0));
+            ExecuteEvents.Execute(look.gameObject, right, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(look.gameObject, right, ExecuteEvents.dragHandler);
+
+            Assert.Greater(controls.Move.y, 0.9f, "Joystick reports forward");
+            Assert.IsTrue(controls.Sprint, "Pushing the stick to its edge sprints");
+            Vector2 d = controls.ConsumeLook();
+            Assert.Greater(d.x, 50f, "Right finger swipes the camera at the same time");
+
+            // a stray pointer cannot steal the stick
+            var other = Pointer(5, new Vector2(300, 100));
+            ExecuteEvents.Execute(joy.gameObject, other, ExecuteEvents.pointerUpHandler);
+            Assert.Greater(controls.Move.y, 0.9f, "Other fingers do not release the stick");
+
+            ExecuteEvents.Execute(joy.gameObject, left, ExecuteEvents.pointerUpHandler);
+            Assert.AreEqual(0f, controls.Move.magnitude, 0.01f, "Releasing the stick stops Jack");
+            ExecuteEvents.Execute(look.gameObject, right, ExecuteEvents.pointerUpHandler);
+        }
+
+        [UnityTest]
+        public IEnumerator SprintLatchEndsWhenTheStickIsReleased()
+        {
+            yield return Load();
+            controls.OverrideMove = new Vector2(0f, 0.7f);
+            controls.ToggleSprint();
+            yield return Wait(0.3f);
+            Assert.IsTrue(controls.Sprint, "Latched while moving");
+            controls.OverrideMove = Vector2.zero;
+            yield return Wait(0.5f);
+            Assert.IsFalse(controls.Sprint, "Latch ends once Jack stops, so the next walk starts slow");
+            Assert.IsFalse(controls.SprintLatched);
+        }
+
+        [UnityTest]
+        public IEnumerator StickEdgeAndSprintButtonGiveTheSameSprint()
+        {
+            yield return Load();
+            var joy = Object.FindFirstObjectByType<VirtualJoystick>();
+            controls.OverrideMove = null;
+            tpc.SetHeading(0f, 14f);
+            // 1) stick to the edge, no button
+            joy.ApplyOffset(new Vector2(0f, 1f));
+            yield return Wait(1.0f);
+            Assert.IsTrue(controls.Sprint); Assert.IsTrue(mover.IsSprinting);
+            float edge = mover.PlanarSpeed;
+            // 2) stick at 70 percent: run, not sprint
+            joy.ApplyOffset(new Vector2(0f, 0.7f));
+            yield return Wait(1.0f);
+            Assert.IsFalse(controls.Sprint); Assert.IsFalse(mover.IsSprinting);
+            float run = mover.PlanarSpeed;
+            // 3) same 70 percent stick plus the button: the same sprint speed as the edge
+            controls.ToggleSprint();
+            yield return Wait(1.0f);
+            Assert.IsTrue(mover.IsSprinting);
+            Assert.AreEqual(edge, mover.PlanarSpeed, 0.35f, "Button sprint equals edge sprint");
+            Assert.Greater(edge, run + 0.8f);
+            // 4) release the stick: everything stops and the latch clears
+            joy.ApplyOffset(Vector2.zero);
+            yield return Wait(0.8f);
+            Assert.IsFalse(controls.Sprint); Assert.IsFalse(mover.IsSprinting);
+            Assert.Less(mover.PlanarSpeed, 0.2f);
+        }
+
+        [UnityTest]
+        public IEnumerator OnScreenButtonsDriveJumpDuckAndSprint()
+        {
+            yield return Load();
+            var buttons = Object.FindObjectsByType<ExplorationButton>(FindObjectsSortMode.None);
+            Assert.AreEqual(4, buttons.Length, "SPRINT, JUMP, DUCK and (Mission 01) FIRE");
+            ExplorationButton Get(ExplorationButton.Kind k) { foreach (var b in buttons) if (b.ButtonKind == k) return b; return null; }
+
+            var p = Pointer(0, Vector2.zero);
+            ExecuteEvents.Execute(Get(ExplorationButton.Kind.Sprint).gameObject, p, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(Get(ExplorationButton.Kind.Sprint).gameObject, p, ExecuteEvents.pointerUpHandler);
+            Assert.IsTrue(controls.Sprint, "SPRINT button latches sprint on, so the thumb can go back to the camera");
+            ExecuteEvents.Execute(Get(ExplorationButton.Kind.Sprint).gameObject, p, ExecuteEvents.pointerDownHandler);
+            Assert.IsFalse(controls.Sprint, "Tapping SPRINT again turns it off");
+
+            ExecuteEvents.Execute(Get(ExplorationButton.Kind.Duck).gameObject, p, ExecuteEvents.pointerDownHandler);
+            Assert.IsTrue(controls.DuckHeld, "DUCK toggles on");
+            yield return Wait(0.5f);
+            Assert.IsTrue(mover.IsCrouched);
+            ExecuteEvents.Execute(Get(ExplorationButton.Kind.Duck).gameObject, p, ExecuteEvents.pointerDownHandler);
+            Assert.IsFalse(controls.DuckHeld, "DUCK toggles off");
+            yield return Wait(0.6f);
+
+            ExecuteEvents.Execute(Get(ExplorationButton.Kind.Jump).gameObject, p, ExecuteEvents.pointerDownHandler);
+            yield return Wait(0.3f);
+            Assert.AreEqual(1, mover.JumpCount, "JUMP button jumps");
+        }
+
+        // ------------------------------------------------------------------ scene transitions
+        [UnityTest]
+        public IEnumerator QuickDrawDemoButtonLoadsTheDuelScene()
+        {
+            yield return Load();
+            var btn = GameObject.Find("DuelDemoButton");
+            Assert.IsNotNull(btn);
+            btn.GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            yield return null; yield return null; yield return null;
+            Assert.AreEqual("DuelScene", SceneManager.GetActiveScene().name);
+            Assert.IsNotNull(Object.FindFirstObjectByType<DuelManager>());
+        }
+
+        [UnityTest]
+        public IEnumerator DuelSceneHasAReturnButtonToExploration()
+        {
+            SceneManager.LoadScene("DuelScene");
+            yield return null; yield return null;
+            var back = GameObject.Find("ExploreButton");
+            Assert.IsNotNull(back, "Quick Draw demo has a way back");
+            Assert.AreEqual("ExplorationScene", back.GetComponent<SceneButton>().TargetScene);
+            Assert.IsTrue(back.GetComponent<UnityEngine.UI.Button>().interactable);
+        }
+
+        [UnityTest]
+        public IEnumerator RoundTripBetweenScenesLeavesNoStuckInputOrTimeScale()
+        {
+            yield return Load();
+            // leave a finger on the joystick, sprint latched, duck on and slow motion active, then go to the duel and back
+            var joy = Object.FindFirstObjectByType<VirtualJoystick>();
+            var down = Pointer(0, new Vector2(300, 300));
+            ExecuteEvents.Execute(joy.gameObject, down, ExecuteEvents.pointerDownHandler);
+            controls.OverrideMove = null;
+            controls.ToggleSprint(); controls.SetDuck(true);
+            Time.timeScale = 0.2f;
+            GameObject.Find("DuelDemoButton").GetComponent<SceneButton>().Go();
+            yield return null; yield return null; yield return null;
+            Assert.AreEqual("DuelScene", SceneManager.GetActiveScene().name);
+            Assert.AreEqual(1f, Time.timeScale, 0.001f, "Time scale is reset on transition");
+            Assert.IsNull(Object.FindFirstObjectByType<ExplorationControls>(), "Exploration input does not exist in the duel scene");
+
+            var back = GameObject.Find("ExploreButton");
+            Assert.IsNotNull(back);
+            yield return new WaitForSecondsRealtime(0.5f);
+            back.GetComponent<SceneButton>().Go();
+            yield return null; yield return null; yield return null;
+            Assert.AreEqual("ExplorationScene", SceneManager.GetActiveScene().name);
+            Assert.AreEqual(1f, Time.timeScale, 0.001f);
+            controls = Object.FindFirstObjectByType<ExplorationControls>();
+            mover = Object.FindFirstObjectByType<PlayerMover>();
+            Assert.IsNotNull(controls); Assert.IsNotNull(mover);
+            Assert.AreEqual(1, Object.FindObjectsByType<PlayerMover>(FindObjectsSortMode.None).Length, "No duplicate player");
+            Assert.AreEqual(1, Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None).Length, "One EventSystem");
+            yield return new WaitForSecondsRealtime(0.5f);   // let the transition gate close
+            Assert.IsFalse(controls.SprintLatched, "Sprint latch is not carried over");
+            Assert.IsFalse(controls.DuckHeld, "Duck toggle is not carried over");
+            Assert.AreEqual(0f, controls.Move.magnitude, 0.001f, "No stuck joystick");
+            Assert.AreEqual(Vector2.zero, controls.ConsumeLook(), "No leftover look delta");
+        }
+
+        [UnityTest]
+        public IEnumerator InputIsQuietForAMomentAfterATransition()
+        {
+            yield return Load();
+            InputGate.Block(0.4f);
+            controls.OverrideMove = new Vector2(0f, 1f);
+            controls.OverrideLook = new Vector2(500f, 0f);
+            controls.QueueJump();
+            Assert.AreEqual(0f, controls.Move.magnitude, "Move is ignored while the gate is closed");
+            Assert.AreEqual(Vector2.zero, controls.ConsumeLook());
+            Assert.IsFalse(controls.ConsumeJump());
+            yield return new WaitForSecondsRealtime(0.5f);
+            Assert.IsFalse(InputGate.IsBlocked);
+            Assert.Greater(controls.Move.magnitude, 0.9f, "Input works again after the gate opens");
+        }
+
+        [UnityTest]
+        public IEnumerator DuelSceneIsUnaffectedByExploration()
+        {
+            SceneManager.LoadScene("DuelScene");
+            yield return null; yield return null;
+            Assert.IsNull(Object.FindFirstObjectByType<PlayerMover>());
+            Assert.IsNotNull(Object.FindFirstObjectByType<DuelManager>());
+        }
+    }
+}

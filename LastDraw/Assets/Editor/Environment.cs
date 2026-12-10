@@ -32,6 +32,7 @@ namespace LastDraw.Editor
             }
             House(new Vector3(-3.5f, 0f, 24f), 180f, 9f, 7f, 5.4f, "CHURCH", 6);
             House(new Vector3(4f, 0f, -25f), 0f, 9f, 7f, 5f, "TELEGRAPH", 7);
+            ImportedHouse("Assets/Art/Environment/Props/quaternius_house.glb", new Vector3(13f, 0f, 27f), 200f, 10f);
 
             Props();
             Scenery();
@@ -39,29 +40,95 @@ namespace LastDraw.Editor
             foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = !t.GetComponent<ParticleSystem>();
         }
 
+        static float PNoise(float x, float y, int px)
+        {
+            int xi = Mathf.FloorToInt(x), yi = Mathf.FloorToInt(y); float fx = x - xi, fy = y - yi;
+            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+            int x0 = ((xi % px) + px) % px, x1 = (x0 + 1) % px;
+            int y0 = ((yi % px) + px) % px, y1 = (y0 + 1) % px;
+            return Mathf.Lerp(Mathf.Lerp(Hash(x0, y0), Hash(x1, y0), fx), Mathf.Lerp(Hash(x0, y1), Hash(x1, y1), fx), fy);
+        }
+
+        /// <summary>Own procedural daytime sky panorama: blue zenith, pale horizon, soft cumulus. Replaces the purple dusk HDRI.</summary>
         static void Sky()
         {
+            const string path = Tex + "gen_sky.png"; const int W = 1024, H = 512;
+            if (!System.IO.File.Exists(path))
+            {
+                var t = new Texture2D(W, H, TextureFormat.RGB24, false);
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                    {
+                        float v = y / (float)(H - 1);                       // 0 bottom .. 1 top, horizon at 0.5
+                        float up = Mathf.Clamp01((v - 0.5f) * 2f);
+                        var col = Color.Lerp(new Color(0.68f, 0.80f, 0.92f), new Color(0.22f, 0.45f, 0.82f), Mathf.Pow(up, 0.35f));
+                        if (v < 0.5f) col = new Color(0.72f, 0.74f, 0.74f);  // below horizon (hidden by the ground)
+                        float c = 0f, amp = 0.5f, fr = 4f;
+                        for (int o = 0; o < 5; o++) { c += amp * PNoise(x / (float)W * fr * 2f, y / (float)H * fr, (int)(fr * 2f)); amp *= 0.5f; fr *= 2f; }
+                        float band = Mathf.SmoothStep(0.02f, 0.18f, up) * (1f - Mathf.SmoothStep(0.65f, 1f, up));
+                        float cl = Mathf.SmoothStep(0.44f, 0.64f, c) * band;
+                        col = Color.Lerp(col, new Color(1f, 0.99f, 0.97f), cl * 0.9f);
+                        t.SetPixel(x, y, col);
+                    }
+                System.IO.File.WriteAllBytes(path, t.EncodeToPNG()); Object.DestroyImmediate(t);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            }
             var mat = new Material(Shader.Find("Skybox/Panoramic")) { name = "DuskSky" };
-            var tex = AssetDatabase.LoadAssetAtPath<Texture>("Assets/Art/Environment/Sky/qwantani_dusk_2_1k.hdr");
-            mat.SetTexture("_MainTex", tex);
-            mat.SetFloat("_Exposure", 0.3f);
-            mat.SetFloat("_Rotation", 200f);
-            mat.SetColor("_Tint", new Color(1f, 0.9f, 0.82f));
+            mat.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture>(path));
+            mat.SetFloat("_Exposure", 1.0f);
+            mat.SetFloat("_Rotation", 0f);
+            mat.SetColor("_Tint", Color.white);
             AssetDatabase.DeleteAsset("Assets/Materials/Art/DuskSky.mat");
             WesternAssets.EnsureFolder(WesternAssets.MatDir);
             AssetDatabase.CreateAsset(mat, WesternAssets.MatDir + "/DuskSky.mat");
             RenderSettings.skybox = mat;
-            RenderSettings.fogColor = new Color(0.72f, 0.5f, 0.36f);
-            RenderSettings.fogDensity = 0.0075f;
+            RenderSettings.fogColor = new Color(0.76f, 0.78f, 0.80f);   // WesternLook.ApplyLighting sets the final values
+            RenderSettings.fogDensity = 0.0045f;
         }
+
+        static float Hash(int x, int y) { unchecked { int h = x * 374761393 + y * 668265263; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) & 0xffff) / 65535f; } }
+        static float Noise(float x, float y)
+        {
+            int xi = Mathf.FloorToInt(x), yi = Mathf.FloorToInt(y); float fx = x - xi, fy = y - yi;
+            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+            return Mathf.Lerp(Mathf.Lerp(Hash(xi, yi), Hash(xi + 1, yi), fx), Mathf.Lerp(Hash(xi, yi + 1), Hash(xi + 1, yi + 1), fx), fy);
+        }
+        /// <summary>Own light, tileable base colour (no third-party content): the dark Poly Haven diffuse maps made everything muddy.</summary>
+        static string GenTex(string name, System.Func<float, float, Color> f)
+        {
+            string path = Tex + name + ".png"; const int n = 256;
+            if (!System.IO.File.Exists(path))
+            {
+                var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+                for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) t.SetPixel(x, y, f(x / (float)n, y / (float)n));
+                System.IO.File.WriteAllBytes(path, t.EncodeToPNG()); Object.DestroyImmediate(t);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            }
+            return path;
+        }
+        static string SandTex() => GenTex("gen_sand", (u, v) =>
+        {
+            float big = PNoise(u * 6, v * 6, 6), mid = PNoise(u * 24, v * 24, 24), fine = Hash((int)(u * 256), (int)(v * 256));
+            float k = 0.80f + 0.12f * (big - 0.5f) + 0.10f * (mid - 0.5f) + 0.07f * (fine - 0.5f);
+            return new Color(k * 0.93f, k * 0.80f, k * 0.60f, 1f);
+        });
+        static string PlankTex() => GenTex("gen_planks", (u, v) =>
+        {
+            int board = Mathf.FloorToInt(u * 8); float bu = u * 8 - board;
+            float tone = 0.80f + 0.16f * (Hash(board, 3) - 0.5f);
+            float grain = PNoise(u * 16, v * 4 + board * 7, 16) * 0.5f + PNoise(u * 32, v * 2 + board, 32) * 0.5f;
+            float seam = bu < 0.04f || bu > 0.96f ? 0.55f : 1f;
+            float k = tone * (0.86f + 0.22f * grain) * seam;
+            return new Color(k, k * 0.95f, k * 0.88f, 1f);
+        });
 
         static void Ground()
         {
             var g = GameObject.Find("Ground");
             g.transform.SetParent(root, false);
             g.transform.localScale = new Vector3(40f, 1f, 40f);
-            g.GetComponent<Renderer>().sharedMaterial = WesternAssets.Lit("Ground_Mud", Tex + "brown_mud_dry_Diffuse_1k.jpg", Tex + "brown_mud_dry_nor_gl_1k.jpg",
-                new Color(1f, 0.88f, 0.75f), 0.05f, 0f, new Vector2(110f, 110f));
+            g.GetComponent<Renderer>().sharedMaterial = WesternAssets.Lit("Ground_Mud", SandTex(), Tex + "brown_mud_dry_nor_gl_1k.jpg",
+                new Color(1f, 0.97f, 0.9f), 0.05f, 0f, new Vector2(110f, 110f));
         }
 
         static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Material mat, bool collider = true)
@@ -74,15 +141,40 @@ namespace LastDraw.Editor
             return go;
         }
 
+        // weathered paint: ochre, sage, dusty blue, oak, faded red-brown, grey, cream
+        static readonly Color[] Pal = { new Color(0.85f, 0.68f, 0.42f), new Color(0.50f, 0.64f, 0.52f), new Color(0.46f, 0.60f, 0.72f), new Color(0.72f, 0.52f, 0.34f), new Color(0.68f, 0.38f, 0.30f), new Color(0.72f, 0.70f, 0.64f), new Color(0.90f, 0.84f, 0.68f) };
+        /// <summary>Quaternius CC0 house (glb via glTFast): scaled to a target width, sitting on the ground, with one box collider.</summary>
+        public static Collider HouseCollider;
+        static void ImportedHouse(string path, Vector3 pos, float yaw, float targetWidth)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab == null) { Debug.LogWarning("Missing model " + path); return; }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            go.name = "ImportedHouse"; go.transform.SetParent(root, false);
+            var rs = go.GetComponentsInChildren<Renderer>();
+            var bb = rs[0].bounds; foreach (var r in rs) bb.Encapsulate(r.bounds);
+            float k = targetWidth / Mathf.Max(bb.size.x, bb.size.z);
+            go.transform.localScale = Vector3.one * k;
+            bb = rs[0].bounds; foreach (var r in rs) bb.Encapsulate(r.bounds);
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            go.transform.position = pos + new Vector3(0f, -bb.min.y, 0f);
+            bb = rs[0].bounds; foreach (var r in rs) bb.Encapsulate(r.bounds);
+            foreach (var r in rs) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 20k tris: keep it out of the shadow pass (Pixel 7 FPS)
+            var col = go.AddComponent<BoxCollider>(); HouseCollider = col;
+            col.center = go.transform.InverseTransformPoint(bb.center);
+            col.size = new Vector3(bb.size.x, bb.size.y, bb.size.z) / k;
+            Debug.Log("[ImportedHouse] size " + bb.size);
+        }
+
         static void House(Vector3 pos, float yaw, float width, float depth, float height, string sign, int seed)
         {
             var h = new GameObject("Building_" + sign).transform;
             h.SetParent(root, false); h.position = pos; h.rotation = Quaternion.Euler(0f, yaw, 0f);
             bool b = seed % 2 == 0;
-            var wall = WesternAssets.Lit("Wall_" + (wallIndex++), Tex + (b ? "brown_planks_03_Diffuse_1k.jpg" : "brown_planks_05_Diffuse_1k.jpg"),
+            var wall = WesternAssets.Lit("Wall_" + (wallIndex++), PlankTex(),
                 Tex + (b ? "brown_planks_03_nor_gl_1k.jpg" : "brown_planks_05_nor_gl_1k.jpg"),
-                b ? new Color(0.95f, 0.8f, 0.65f) : new Color(0.85f, 0.7f, 0.6f), 0.05f, 0f, new Vector2(width / 2.5f, height / 2.5f));
-            var trim = WesternAssets.Lit("Trim_" + (b ? "A" : "B"), Tex + "brown_planks_05_Diffuse_1k.jpg", null, new Color(0.55f, 0.4f, 0.3f), 0.05f, 0f, new Vector2(2f, 1f));
+                Pal[seed % Pal.Length], 0.05f, 0f, new Vector2(width / 2.5f, height / 2.5f));   // tan, weathered grey and faded blue-grey boards
+            var trim = WesternAssets.Lit("Trim_" + (b ? "A" : "B"), PlankTex(), null, new Color(0.55f, 0.42f, 0.32f), 0.05f, 0f, new Vector2(2f, 1f));
             var dark = WesternAssets.Lit("Window_Dark", null, null, new Color(0.06f, 0.05f, 0.05f), 0.4f, 0f);
 
             Box("Body", h, new Vector3(0, height / 2f, 0), new Vector3(width, height, depth), wall);
@@ -93,7 +185,7 @@ namespace LastDraw.Editor
             for (int i = 0; i < 4; i++)
             {
                 float x = Mathf.Lerp(-width / 2f + 0.3f, width / 2f - 0.3f, i / 3f);
-                Box("Post" + i, h, new Vector3(x, 1.7f, depth / 2f + 2.2f), new Vector3(0.2f, 3.2f, 0.2f), trim, false);
+                Box("Post" + i, h, new Vector3(x, 1.7f, depth / 2f + 2.2f), new Vector3(0.2f, 3.2f, 0.2f), trim, true);
             }
             Box("Door", h, new Vector3(0, 1.15f, depth / 2f + 0.02f), new Vector3(1.3f, 2.2f, 0.08f), dark, false);
             for (int i = -1; i <= 1; i += 2)
@@ -112,6 +204,7 @@ namespace LastDraw.Editor
             }
         }
 
+        public static GameObject CoverProp(string fbx, Vector3 pos, float yaw, float scale) => Prop(fbx, pos, yaw, scale);
         static GameObject Prop(string fbx, Vector3 pos, float yaw, float scale)
         {
             string path = "Assets/Art/Environment/Props/" + fbx + ".fbx";
@@ -143,7 +236,7 @@ namespace LastDraw.Editor
             Prop("wooden_bucket_01", new Vector3(-5.5f, 0, 2.4f), 0f, 1f);
             Prop("wooden_bucket_01", new Vector3(6.0f, 0, 2.0f), 0f, 1f);
 
-            var wood = WesternAssets.Lit("Trim_A", Tex + "brown_planks_05_Diffuse_1k.jpg", null, new Color(0.55f, 0.4f, 0.3f), 0.05f, 0f, new Vector2(2f, 1f));
+            var wood = WesternAssets.Lit("Trim_A", PlankTex(), null, new Color(0.55f, 0.42f, 0.32f), 0.05f, 0f, new Vector2(2f, 1f));
             foreach (float z in new[] { -8f, 6f })
             {
                 var rail = new GameObject("HitchingPost").transform; rail.SetParent(root, false); rail.position = new Vector3(8.8f, 0, z);
@@ -157,9 +250,9 @@ namespace LastDraw.Editor
 
         static void Scenery()
         {
-            var rock = WesternAssets.Lit("Rock", null, null, new Color(0.45f, 0.33f, 0.26f), 0.05f, 0f);
+            var rock = WesternAssets.Lit("Rock", null, null, new Color(0.62f, 0.52f, 0.43f), 0.05f, 0f);
             var cactus = WesternAssets.Lit("Cactus", null, null, new Color(0.22f, 0.36f, 0.2f), 0.2f, 0f);
-            var mesa = WesternAssets.Lit("Mesa", null, null, new Color(0.5f, 0.27f, 0.17f), 0f, 0f);
+            var mesa = WesternAssets.Lit("Mesa", null, null, new Color(0.72f, 0.50f, 0.38f), 0f, 0f);
             var rng = new System.Random(7);
             for (int i = 0; i < 18; i++)
             {

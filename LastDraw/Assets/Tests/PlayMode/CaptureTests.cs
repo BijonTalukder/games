@@ -20,6 +20,8 @@ namespace LastDraw.Tests
 
         IEnumerator Snap(string dir, string label)
         {
+            var mv = Object.FindFirstObjectByType<PlayerMover>(); var lc = Object.FindFirstObjectByType<ProceduralLocomotion>();
+            if (mv != null && lc != null) Debug.Log("[CAPDBG] " + label + " gait=" + mv.CurrentGait + " grounded=" + mv.IsGrounded + " crouched=" + mv.IsCrouched + " speed=" + mv.PlanarSpeed.ToString("F2") + " air=" + lc.AirBlend.ToString("F2") + " move=" + lc.MoveBlend.ToString("F2") + " crouchB=" + lc.CrouchBlend.ToString("F2") + " pos=" + mv.transform.position);
             var cam = Camera.main;
             var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
             var prev = cam.targetTexture;
@@ -30,6 +32,70 @@ namespace LastDraw.Tests
             File.WriteAllBytes(Path.Combine(dir, label + ".png"), tex.EncodeToPNG());
             RenderTexture.active = null; Object.Destroy(rt); Object.Destroy(tex);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator CaptureExploration()
+        {
+            string dir = System.Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) { Assert.Ignore("CAPTURE_DIR not set"); yield break; }
+            dir = Path.Combine(dir, "exploration"); Directory.CreateDirectory(dir);
+            SceneManager.LoadScene("ExplorationScene");
+            yield return null; yield return null;
+            InputGate.Clear();
+            var controls = Object.FindFirstObjectByType<ExplorationControls>();
+            var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            var mover = Object.FindFirstObjectByType<PlayerMover>();
+            IEnumerator Wait(float sec) { float e = Time.realtimeSinceStartup + sec; while (Time.realtimeSinceStartup < e) yield return null; }
+            controls.OverrideMove = Vector2.zero;
+            yield return Wait(1.0f);
+            yield return Snap(dir, "01_idle_behind");
+            tpc.SetHeading(180f, 12f); yield return Wait(0.7f); yield return Snap(dir, "02_idle_front");
+            tpc.SetHeading(90f, 10f); yield return Wait(0.7f); yield return Snap(dir, "03_idle_side_east");
+            tpc.SetHeading(-90f, 10f); yield return Wait(0.7f); yield return Snap(dir, "04_idle_side_west");
+            tpc.SetHeading(0f, 40f); yield return Wait(0.7f); yield return Snap(dir, "05_high_angle");
+            tpc.SetHeading(0f, 14f); yield return Wait(0.6f);
+            controls.OverrideMove = new Vector2(0f, 0.4f);
+            yield return Wait(1.2f); yield return Snap(dir, "06_walk_a"); yield return Wait(0.23f); yield return Snap(dir, "06_walk_b");
+            controls.OverrideMove = new Vector2(0f, 1f); controls.SetSprint(true);
+            yield return Wait(1.5f); yield return Snap(dir, "07_sprint_a"); yield return Wait(0.17f); yield return Snap(dir, "07_sprint_b");
+            controls.SetSprint(false); controls.OverrideMove = Vector2.zero;
+            yield return Wait(0.6f);
+            tpc.SetHeading(90f, 8f); yield return Wait(0.6f);
+            controls.QueueJump(); yield return Wait(0.3f); yield return Snap(dir, "08_jump_side");
+            yield return Wait(1.2f);
+            controls.SetDuck(true); yield return Wait(0.7f); yield return Snap(dir, "09_duck_side");
+            tpc.SetHeading(0f, 14f); yield return Wait(0.5f); yield return Snap(dir, "10_duck_behind");
+            controls.SetDuck(false); yield return Wait(0.7f);
+            mover.Teleport(new Vector3(-8f, 0.02f, 2f)); tpc.SetHeading(40f, 16f); yield return Wait(0.8f); yield return Snap(dir, "11_street_middle");
+            mover.Teleport(new Vector3(-13.5f, 0.02f, -1f)); tpc.SetHeading(-90f, 14f); yield return Wait(0.9f); yield return Snap(dir, "12_camera_against_building");
+            mover.Teleport(new Vector3(0f, 0.02f, 20f)); tpc.SetHeading(0f, 12f); yield return Wait(0.8f); yield return Snap(dir, "13_toward_church");
+        }
+
+        [UnityTest]
+        public IEnumerator CaptureMission()
+        {
+            string dir = System.Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) { Assert.Ignore("CAPTURE_DIR not set"); yield break; }
+            dir = Path.Combine(dir, "mission"); Directory.CreateDirectory(dir);
+            MissionState.Reset();
+            SceneManager.LoadScene("ExplorationScene");
+            yield return null; yield return null;
+            InputGate.Clear();
+            var md = Object.FindFirstObjectByType<MissionDirector>();
+            var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            IEnumerator Wait(float sec) { float e = Time.realtimeSinceStartup + sec; while (Time.realtimeSinceStartup < e) yield return null; }
+            yield return Wait(0.6f);
+            md.TeleportPlayer(new Vector3(9f, 0.02f, -1f), 0f); tpc.SetHeading(0f, 10f); yield return Wait(0.9f); yield return Snap(dir, "01_outlaw_ahead");
+            foreach (var n in Object.FindObjectsByType<MissionNpc>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (n.npcName == "Silas Reed") n.gameObject.SetActive(true);
+            md.TeleportPlayer(new Vector3(1f, 0.02f, 11f), 0f); tpc.SetHeading(0f, 8f); yield return Wait(0.9f); yield return Snap(dir, "02_silas");
+            md.TeleportPlayer(new Vector3(300f, 0.02f, 297.9f), 0f); tpc.SetHeading(0f, 18f); yield return Wait(1.0f); yield return Snap(dir, "03_interior_entry");
+            md.TeleportPlayer(new Vector3(298.3f, 0.02f, 300.9f), 0f); tpc.SetHeading(-40f, 20f); yield return Wait(1.0f); yield return Snap(dir, "04_interior_table");
+            md.TeleportPlayer(new Vector3(302f, 0.02f, 298.9f), 0f); tpc.SetHeading(40f, 24f); yield return Wait(1.0f); yield return Snap(dir, "05_interior_floorboard");
+            md.TeleportPlayer(new Vector3(9f, 0.02f, -1f), 0f); tpc.SetHeading(0f, 10f);
+            var gun = Object.FindFirstObjectByType<JackGun>(); Set(gun, "cooldown", 0f);
+            foreach (var o in md.Outlaws) o.AccuracyOverride = 0f;
+            yield return Wait(0.5f); gun.TryFire(); yield return Wait(3.5f); yield return Snap(dir, "06_outlaws_in_cover");
         }
 
         [UnityTest]

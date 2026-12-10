@@ -78,6 +78,7 @@ namespace LastDraw
             if (cam == null) cam = GetComponentInChildren<Camera>();
             if (cam == null) cam = Camera.main;
             if (manager == null) manager = FindFirstObjectByType<DuelManager>();
+            if (manager != null) manager.IntroSkipped += OnIntroSkipped;
             if (manager == null || cam == null) { enabled = false; return; }
 
             duelUi = FindFirstObjectByType<DuelUI>();
@@ -93,6 +94,7 @@ namespace LastDraw
 
         private void OnDestroy()
         {
+            if (manager != null) manager.IntroSkipped -= OnIntroSkipped;
             if (duelUi != null) duelUi.CamPressed -= CycleView;
             if (manager == null) return;
             manager.StateChanged -= OnState;
@@ -164,6 +166,12 @@ namespace LastDraw
             }
         }
 
+        private void OnIntroSkipped()
+        {
+            if (sequence != null) StopCoroutine(sequence);
+            SetShot("SideWide", SideWide(1f, 0f), 0.35f);
+        }
+
         private void OnShotFired(Gunfighter shooter, Gunfighter victim, Bullet bullet)
         {
             trackedBullet = bullet;
@@ -172,7 +180,6 @@ namespace LastDraw
             if (slowMotion) SlowMotion.Request(0.18f, 0.5f, 0.05f, 0.5f);
             if (audioManager != null) audioManager.PlaySlowMoIn();
             if (shaker != null) shaker.Add(0.5f);
-            Run(BulletSequence());
         }
 
         private void OnShotResolved(Gunfighter shooter, Gunfighter victim, bool hit, Vector3 point)
@@ -214,41 +221,17 @@ namespace LastDraw
 
         private IEnumerator CountdownSequence()
         {
-            var p = manager.PlayerFighter; var e = manager.EnemyFighter;
+            // The camera stays on the playing view so the player can see the Outlaw and aim. No close-ups here.
             if (audioManager != null) audioManager.PlayHeartbeat();
-            SetShot("SheriffEyes", Dolly(FaceCam(p, 0.85f, 0.12f, 20f), FaceCam(p, 0.66f, 0.1f, 17f), 1.4f), 0.1f);
-            yield return Real(0.85f);
-            SetShot("OutlawEyes", Dolly(FaceCam(e, 0.85f, 0.12f, 20f), FaceCam(e, 0.66f, 0.1f, 17f), 1.4f), 0f);
-            yield return Real(0.85f);
-            SetShot("SheriffHand", HandCam(p), 0f);
-            yield return Real(0.7f);
-            SetShot("OutlawHand", HandCam(e), 0f);
-            yield return Real(0.7f);
-            SetShot("SideTension", Dolly(SideWide(-1f, 0.5f), SideWide(-1f, 0f), 3f), 0.3f);
+            ApplyGunfightView(0.8f);
+            yield break;
         }
 
         private IEnumerator DrawSequence()
         {
-            var p = manager.PlayerFighter; var e = manager.EnemyFighter;
-            if (slowMotion) SlowMotion.Request(0.45f, 0.3f, 0.05f, 0.3f);
             if (shaker != null) shaker.Add(0.3f);
-            SetShot("DrawHandPlayer", HandCam(p), 0f);
-            yield return Real(0.3f);
-            SetShot("DrawHandOutlaw", HandCam(e), 0f);
-            yield return Real(0.25f);
-            if (view == GunfightView.Side)
-            {
-                SetShot("GunfightSide", SideWide(1f, 0f), 0.2f);
-            }
-            else
-            {
-                SetShot("GunfightOverShoulder", OverShoulder(p, e), 0.12f);
-                if (view == GunfightView.Auto)
-                {
-                    yield return Real(0.7f);
-                    SetShot("GunfightSide", SideWide(1f, 0f), 0.35f);
-                }
-            }
+            ApplyGunfightView(0.2f);
+            yield break;
         }
 
         private IEnumerator BulletSequence()
@@ -281,8 +264,8 @@ namespace LastDraw
                 yield break;
             }
             if (slowMotion) SlowMotion.Request(fatal ? 0.12f : 0.2f, fatal ? 1.5f : 0.7f, 0.04f, 0.6f);
-            SetShot("BulletImpact", ImpactCam(victim, shooter), 0f);
-            yield return Real(0.75f);
+            if (fatal) SetShot("BulletImpact", ImpactCam(victim, shooter), 0f);
+            yield return Real(fatal ? 0.75f : 0.5f);
             if (fatal)
             {
                 if (audioManager != null) audioManager.PlayThud();
