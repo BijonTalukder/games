@@ -18,20 +18,45 @@ namespace LastDraw.Editor
             "Idle", "FaceOff", "DuelStance", "HandNearHolster", "Aim"
         };
 
+        /// <summary>The MPFB-built cast (Tools/CharacterBuilder): real eyes and teeth, face blendshapes, cowboy outfit.</summary>
+        public static readonly string[] Cast = { "Jack", "Outlaw", "Outlaw2", "Outlaw3", "Silas" };
+        public static string CastDir(string name) => "Assets/Art/Characters/Cast/" + name + "/";
+        public static string CastFbx(string name) => CastDir(name) + name + ".fbx";
+
+        /// <summary>Mixamo clips (Adobe, royalty-free): file under Assets/Art/Animations/Mixamo, clip name, looping.</summary>
+        public const string MixamoDir = "Assets/Art/Animations/Mixamo/";
+        public static readonly (string file, string clip, bool loop)[] Mixamo =
+        {
+            ("Idle", "M_Idle", true), ("Walking", "M_Walk", true), ("FastRun", "M_Run", true),
+            ("WalkingBackwards", "M_WalkBack", true), ("LeftTurn", "M_TurnLeft", false), ("RightTurn", "M_TurnRight", false),
+        };
+        public static AnimationClip MixamoClip(string clip)
+        {
+            foreach (var m in Mixamo)
+                if (m.clip == clip)
+                    foreach (var a in AssetDatabase.LoadAllAssetsAtPath(MixamoDir + m.file + ".fbx"))
+                        if (a is AnimationClip c && c.name == clip) return c;
+            return null;
+        }
+
         [MenuItem("LastDraw/Configure Imported Assets")]
         public static void Run()
         {
             ConfigureTextures();
             ConfigureCharacter(SheriffFbx);
             ConfigureCharacter(OutlawFbx);
+            foreach (var c in Cast) ConfigureCharacter(CastFbx(c), true);
             ConfigureProp(RevolverFbx);
             var sheriffAvatar = LoadAvatar(SheriffFbx);
             ConfigureAnimations(AnimationsFbx, sheriffAvatar, false);
             ConfigureAnimations(DeathFbx, sheriffAvatar, true);
+            foreach (var m in Mixamo) if (System.IO.File.Exists(MixamoDir + m.file + ".fbx")) ConfigureMixamo(MixamoDir + m.file + ".fbx", m.clip, m.loop);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            foreach (var path in new[] { SheriffFbx, OutlawFbx, AnimationsFbx, DeathFbx })
+            var check = new List<string> { SheriffFbx, OutlawFbx, AnimationsFbx, DeathFbx };
+            foreach (var c in Cast) check.Add(CastFbx(c));
+            foreach (var path in check)
             {
                 var avatar = LoadAvatar(path);
                 Debug.Log("[LastDraw] Avatar " + path + " valid=" + (avatar != null && avatar.isValid) + " human=" + (avatar != null && avatar.isHuman));
@@ -55,6 +80,7 @@ namespace LastDraw.Editor
                 bool normal = path.EndsWith("Revolver_Image_2.png") || path.EndsWith("Revolver_Image_5.png") || path.EndsWith("Revolver_Image_8.png");
                 bool data = path.EndsWith("Revolver_Image_1.png") || path.EndsWith("Revolver_Image_4.png") || path.EndsWith("Revolver_Image_7.png");
                 imp.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                imp.alphaIsTransparency = path.EndsWith("_Brows.png") || path.EndsWith("_Lashes.png") || path.EndsWith("_Hair.png");
                 imp.sRGBTexture = !(normal || data);
                 imp.maxTextureSize = path.Contains("Weapons") ? 512 : 1024;
                 imp.mipmapEnabled = true;
@@ -70,16 +96,17 @@ namespace LastDraw.Editor
             }
         }
 
-        static void ConfigureCharacter(string path)
+        static void ConfigureCharacter(string path, bool face = false)
         {
             var imp = (ModelImporter)AssetImporter.GetAtPath(path);
             imp.globalScale = 1f;
             imp.bakeAxisConversion = true;
-            imp.importBlendShapes = false;
+            imp.importBlendShapes = face;
+            if (face) imp.importBlendShapeNormals = ModelImporterNormals.None;
             imp.importCameras = false;
             imp.importLights = false;
             imp.isReadable = false;
-            imp.meshCompression = ModelImporterMeshCompression.Medium;
+            imp.meshCompression = face ? ModelImporterMeshCompression.Off : ModelImporterMeshCompression.Medium;
             imp.optimizeMeshPolygons = true;
             imp.optimizeMeshVertices = true;
             imp.weldVertices = true;
@@ -103,6 +130,34 @@ namespace LastDraw.Editor
             imp.materialImportMode = ModelImporterMaterialImportMode.None;
             imp.animationType = ModelImporterAnimationType.None;
             imp.SaveAndReimport();
+        }
+
+        /// <summary>One Mixamo FBX = one clip on its own skeleton. Height and facing are baked into the pose; the forward travel stays
+        /// root motion, which the game does not apply (the CharacterController moves the body), so the clip plays in place.</summary>
+        static void ConfigureMixamo(string path, string clipName, bool loop)
+        {
+            var imp = (ModelImporter)AssetImporter.GetAtPath(path);
+            imp.globalScale = 1f;
+            imp.importBlendShapes = false; imp.importCameras = false; imp.importLights = false;
+            imp.materialImportMode = ModelImporterMaterialImportMode.None;
+            imp.animationType = ModelImporterAnimationType.Human;
+            imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            imp.importAnimation = true;
+            imp.animationCompression = ModelImporterAnimationCompression.Optimal;
+            imp.resampleCurves = true;
+            imp.SaveAndReimport();
+            var src = imp.defaultClipAnimations;
+            if (src.Length == 0) { Debug.LogError("[LastDraw] No clip in " + path); return; }
+            var c = src[0];
+            c.name = clipName; c.loopTime = loop; c.loopPose = loop;
+            c.lockRootRotation = true; c.keepOriginalOrientation = true;
+            c.lockRootHeightY = true; c.keepOriginalPositionY = true;
+            c.lockRootPositionXZ = false;
+            imp.clipAnimations = new[] { c };
+            imp.SaveAndReimport();
+            foreach (var a in AssetDatabase.LoadAllAssetsAtPath(path))
+                if (a is AnimationClip clip && clip.name == clipName)
+                    Debug.Log("[LastDraw] Mixamo " + clipName + " length=" + clip.length.ToString("F2") + " avgSpeed=" + clip.averageSpeed + " human=" + clip.isHumanMotion);
         }
 
         static void ConfigureAnimations(string path, Avatar source, bool isDeath)

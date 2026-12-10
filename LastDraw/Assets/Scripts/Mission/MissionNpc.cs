@@ -47,6 +47,7 @@ namespace LastDraw
         {
             cc = GetComponent<CharacterController>(); home = transform.position; homeRot = transform.rotation; Health = maxHealth;
             model = transform.childCount > 0 ? transform.GetChild(0) : null;
+            FaceController.Ensure(gameObject);
         }
 
         public void ResetToHome()

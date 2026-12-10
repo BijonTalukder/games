@@ -42,6 +42,7 @@ namespace LastDraw
         {
             Instance = this;
             MissionNpc.ClearAlert();
+            if (player != null) FaceController.Ensure(player.gameObject, true);
             if (player != null) { mover = player.GetComponent<PlayerMover>(); loco = player.GetComponent<ProceduralLocomotion>(); }
             if (MissionState.Stage == MissionStage.SilasDuel) MissionState.Stage = MissionStage.HouseFound;   // came back from the duel screen
             if (MissionState.Stage == MissionStage.Complete) MissionState.Stage = MissionStage.HouseFound;
@@ -258,6 +259,7 @@ namespace LastDraw
             if (JackDead || Busy) return;
             JackHealth = Mathf.Max(0f, JackHealth - amount);
             hud.SetHealth(JackHealth / MaxHealth); hud.Flash();
+            if (player != null) { var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Fear, 0.9f); }
             if (JackHealth <= 0f) StartCoroutine(DeathRoutine());
         }
 

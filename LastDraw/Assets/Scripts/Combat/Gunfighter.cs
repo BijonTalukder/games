@@ -65,6 +65,7 @@ namespace LastDraw
         {
             Health = maxHealth;
             if (animator == null) animator = GetComponentInChildren<Animator>();
+            FaceController.Ensure(gameObject);
             PlaceGuns(false);
         }
 

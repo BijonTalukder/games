@@ -299,6 +299,90 @@ namespace LastDraw.Tests
             controls.SetDuck(false);
         }
 
+        private static float ClipWeight(Animator anim, string clip)
+        {
+            float w = 0f;
+            foreach (var c in anim.GetCurrentAnimatorClipInfo(0)) if (c.clip != null && c.clip.name == clip) w += c.weight;
+            return w;
+        }
+
+        [UnityTest]
+        public IEnumerator WalkAndRunComeFromAnimationClipsThatFollowTheGroundSpeed()
+        {
+            yield return Load();
+            var clips = mover.GetComponent<LocomotionAnimator>();
+            Assert.IsNotNull(clips, "Jack has a LocomotionAnimator"); Assert.IsTrue(clips.Active, "The controller has the Speed parameter");
+            Assert.IsTrue(loco.ClipDriven, "The stride comes from clips, not from code");
+            var anim = mover.GetComponentInChildren<Animator>();
+            yield return Wait(0.6f);
+            Assert.IsTrue(anim.GetCurrentAnimatorStateInfo(0).IsName("Locomotion"));
+            Assert.Less(clips.Speed, 0.05f, "Idle: no speed");
+            Assert.Greater(ClipWeight(anim, "M_Idle"), 0.95f, "Idle clip only");
+            tpc.SetHeading(0f, 14f);
+            controls.OverrideMove = new Vector2(0f, 0.4f);
+            yield return Wait(1.0f);
+            Assert.AreEqual(mover.PlanarSpeed, clips.Speed, 0.3f, "Animator speed follows the real ground speed");
+            Assert.Greater(ClipWeight(anim, "M_Walk"), 0.6f, "Walking plays the walk clip");
+            Assert.Less(ClipWeight(anim, "M_Run"), 0.2f);
+            controls.OverrideMove = new Vector2(0f, 1f); controls.SetSprint(true);
+            yield return Wait(1.2f);
+            Assert.Greater(ClipWeight(anim, "M_Run"), 0.9f, "Sprinting plays the run clip");
+            Assert.GreaterOrEqual(clips.Rate, 1f, "Faster than the clip: it is sped up, never slowed into a slide");
+            Assert.Less(clips.Rate, 1.36f);
+            controls.SetSprint(false); controls.OverrideMove = Vector2.zero;
+            yield return Wait(1.0f);
+            Assert.Less(clips.Speed, 0.1f, "Stops");
+            Assert.Greater(ClipWeight(anim, "M_Idle"), 0.9f, "Back to the idle clip");
+        }
+
+        [UnityTest]
+        public IEnumerator BlendBetweenIdleWalkAndRunHasNoPoseSnap()
+        {
+            yield return Load();
+            Time.captureFramerate = 60;
+            var anim = mover.GetComponentInChildren<Animator>();
+            Transform hand = anim.GetBoneTransform(HumanBodyBones.RightHand), foot = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+            tpc.SetHeading(0f, 14f);
+            float worst = 0f; Vector3 lastHand = Vector3.zero, lastFoot = Vector3.zero; bool has = false;
+            // idle -> walk -> sprint -> stop -> walk -> stop: no limb may jump more than 25 cm in one 60 fps frame relative to the body
+            var plan = new (Vector2 move, bool sprint, int frames)[] { (Vector2.zero, false, 30), (new Vector2(0f, 0.4f), false, 60), (new Vector2(0f, 1f), true, 70), (Vector2.zero, false, 50), (new Vector2(0f, 0.4f), false, 40), (Vector2.zero, false, 40) };
+            foreach (var step in plan)
+            {
+                controls.OverrideMove = step.move; controls.SetSprint(step.sprint);
+                for (int i = 0; i < step.frames; i++)
+                {
+                    yield return null;
+                    Vector3 h = mover.transform.InverseTransformPoint(hand.position), f = mover.transform.InverseTransformPoint(foot.position);
+                    if (has) worst = Mathf.Max(worst, Mathf.Max((h - lastHand).magnitude, (f - lastFoot).magnitude));
+                    lastHand = h; lastFoot = f; has = true;
+                }
+            }
+            Time.captureFramerate = 0; controls.SetSprint(false);
+            Debug.Log("[SNAP] worst per-frame limb jump = " + worst.ToString("F3") + " m");
+            Assert.Less(worst, 0.25f, "No snapping between animations");
+        }
+
+        [UnityTest]
+        public IEnumerator FeetStayOnTheGroundWithoutFloatingOrSinking()
+        {
+            yield return Load();
+            var anim = mover.GetComponentInChildren<Animator>();
+            Transform fl = anim.GetBoneTransform(HumanBodyBones.LeftToes) ?? anim.GetBoneTransform(HumanBodyBones.LeftFoot), fr = anim.GetBoneTransform(HumanBodyBones.RightToes) ?? anim.GetBoneTransform(HumanBodyBones.RightFoot);
+            float ground = mover.transform.position.y;
+            tpc.SetHeading(0f, 14f);
+            foreach (var move in new[] { Vector2.zero, new Vector2(0f, 0.4f), new Vector2(0f, 1f) })
+            {
+                controls.OverrideMove = move;
+                yield return Wait(0.5f);
+                float low = float.MaxValue, end = Time.realtimeSinceStartup + 1.0f;
+                while (Time.realtimeSinceStartup < end) { low = Mathf.Min(low, Mathf.Min(fl.position.y, fr.position.y) - mover.transform.position.y); yield return null; }
+                Debug.Log("[GROUND] move=" + move.y + " lowest toe joint above the ground = " + low.ToString("F3"));
+                Assert.Greater(low, -0.06f, "Feet do not sink into the ground (move " + move.y + ")");
+                Assert.Less(low, 0.12f, "Feet do not float (move " + move.y + ")");
+            }
+            Assert.Less(Mathf.Abs(mover.transform.position.y - ground), 0.05f);
+        }
+
         /// <summary>Slide ratio = world distance the planted foot moves / distance the body moves (per planted foot). 0 = perfectly planted.
         /// Runs on a fixed 60 fps clock (Time.captureFramerate) so the result does not depend on how fast the test machine renders.</summary>
         private IEnumerator MeasureSlide(int frames, System.Action<float> result)

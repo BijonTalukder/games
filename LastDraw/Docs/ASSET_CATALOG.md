@@ -1,12 +1,14 @@
 # LAST DRAW — Asset Catalog
 
-*All assets are free; only CC0 or CC-BY 4.0 are accepted. NC, ND, paid or unclear licenses are rejected. CC-BY items are credited in `CREDITS.md` and the in-game credits line.*
+*All assets are free; only CC0 or CC-BY 4.0 are accepted, with one exception approved by the project owner on 2026-12-10: Mixamo animation clips (Adobe, royalty-free, not Creative Commons). NC, ND, paid or unclear licenses are rejected. CC-BY items are credited in `CREDITS.md` and the in-game credits line.*
 
 ## In the project now
 
 | Asset | Source / author | License | Used for | Changes |
 |---|---|---|---|---|
-| Cowboy – western 01 | ALTEREGO (Sketchfab) | CC BY 4.0 | Sheriff (Jack) and the base of the Outlaw | Decimated, re-rigged, recolored Outlaw, long coat, second holster |
+| MakeHuman base mesh + system assets via MPFB | MakeHuman community | CC0 | Jack, Outlaw, Outlaw2, Outlaw3, Silas (`Assets/Art/Characters/Cast`, built by `Tools/CharacterBuilder`) | Per-character body, recoloured clothes, painted vest and stubble, modelled hat/gloves/belt/bandana, 13 face blendshapes; about 28k verts, 10 materials each |
+| Mixamo clips: Idle, Walking, Fast Run, Walking Backwards, Left Turn, Right Turn | Mixamo / Adobe | Royalty-free (not CC), owner-approved exception | Locomotion blend tree (Idle, Walking, Fast Run); the other three are imported but not wired yet | Humanoid retarget |
+| Cowboy – western 01 | ALTEREGO (Sketchfab) | CC BY 4.0 | Earlier Sheriff/Outlaw models, no longer placed in the scenes | Decimated, re-rigged, recolored Outlaw, long coat, second holster |
 | Colt Navy revolver | Steven Jurriaans (Sketchfab) | CC BY 4.0 | All revolvers | Decimated (~14k tris), re-oriented, muzzle marker |
 | Universal Animation Library 2 | Quaternius | CC0 | Skeleton and base poses; duel clips authored procedurally in Blender | — |
 | House (glb), quaternius_house.glb | Quaternius (file name "quaternius_cc0-house-1085"; CC0 taken from the name, source page not yet confirmed) | CC0 | Background house at the street end, imported with glTFast | 19.7k tris |
@@ -19,8 +21,8 @@
 
 | Need | Needed by | Source ideas (must be CC0 / CC-BY) |
 |---|---|---|
-| Walk, run, jump, crouch-walk, roll, reload, hit-from-behind, aim-walk clips | M01 | Quaternius UAL2 (already downloaded, only duel clips used so far) |
-| NPC characters (townsfolk, bartender, deputy, Sarah, Daniel, Kane, Silas, Voss) | M01–M10 | Quaternius packs, Kenney, Mixamo is **not** acceptable (license terms), generated variants of the cowboy mesh with different textures |
+| Jump, fall, land, crouch idle, crouch walk, run-to-stop, pistol idle/walk, shoot, reload, death clips for exploration (walk and run are in) | M01 | Mixamo (owner-approved). UAL2 Standard was checked: it has no walk, run, crouch or jump clips |
+| NPC characters (townsfolk, bartender, deputy, Sarah, Daniel, Kane, Silas, Voss) | M01–M10 | More `Tools/CharacterBuilder` characters (MakeHuman, CC0), Quaternius packs, Kenney |
 | Interior kit: house, saloon, sheriff's office, jail, church, mine | M01–M08 | Poly Haven (CC0) props, Kenney kits, Blender-built boxes |
 | Wagons, carts, hitching posts, lamps, windmill, well, wanted posters | M01 | Poly Haven, Quaternius, Kenney |
 | Horse + animations | M04 (optional) | Quaternius animals (CC0) |

@@ -1,0 +1,16 @@
+EXPR={
+ "Neutral":{},
+ "Happy":{"mouth-corner-puller":0.9,"mouth-elevation":0.3,"eye-left-slit":0.35,"eye-right-slit":0.35},
+ "Laugh":{"mouth-corner-puller":1.0,"mouth-open":0.7,"eye-left-closure":0.6,"eye-right-closure":0.6,"eyebrows-left-up":0.3,"eyebrows-right-up":0.3},
+ "Sad":{"eyebrows-left-inner-up":1.0,"eyebrows-right-inner-up":1.0,"mouth-depression":0.9,"eye-left-closure":0.3,"eye-right-closure":0.3},
+ "Angry":{"eyebrows-left-down":1.0,"eyebrows-right-down":1.0,"nose-compression":0.6,"mouth-compression":0.7,"eye-left-slit":0.5,"eye-right-slit":0.5},
+ "Surprised":{"eyebrows-left-up":1.0,"eyebrows-right-up":1.0,"eye-left-opened-up":1.0,"eye-right-opened-up":1.0,"mouth-open":0.8},
+ "Fear":{"eyebrows-left-inner-up":1.0,"eyebrows-right-inner-up":1.0,"eyebrows-left-up":0.5,"eyebrows-right-up":0.5,"eye-left-opened-up":1.0,"eye-right-opened-up":1.0,"mouth-open":0.4,"mouth-retraction":0.7},
+ "Confused":{"eyebrows-left-up":1.0,"eyebrows-right-down":0.8,"mouth-part-later":0.7,"eye-right-slit":0.4},
+ "Skeptical":{"eyebrows-right-up":1.0,"eyebrows-left-down":1.0,"eye-left-slit":0.6,"mouth-compression":0.4},
+ "Disgusted":{"eyebrows-left-down":0.7,"eyebrows-right-down":0.7,"nose-left-elevation":1.0,"nose-right-elevation":1.0,"mouth-upward-retraction":0.9,"eye-left-slit":0.6,"eye-right-slit":0.6},
+ "Determined":{"eyebrows-left-down":0.6,"eyebrows-right-down":0.6,"eye-left-slit":0.5,"eye-right-slit":0.5,"mouth-compression":0.6},
+ "Wink":{"eye-left-closure":1.0,"mouth-corner-puller":0.6,"eyebrows-right-up":0.3},
+ "Blink":{"eye-left-closure":1.0,"eye-right-closure":1.0},
+ "Talk":{"mouth-open":0.55},
+}

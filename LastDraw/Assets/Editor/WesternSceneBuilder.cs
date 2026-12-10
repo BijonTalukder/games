@@ -36,20 +36,16 @@ namespace LastDraw.Editor
             var sheriffCtrl = WesternAssets.BuildController("Sheriff", "Assets/Art/Animations/Sheriff.controller");
             var outlawCtrl = WesternAssets.BuildController("Outlaw", "Assets/Art/Animations/Outlaw.controller");
 
-            var sheriffMats = new Dictionary<string, Material>
-            {
-                ["Lit"] = WesternAssets.Lit("Sheriff_Body", Art + "Characters/Sheriff/Textures/Sheriff_Albedo.png", null, Color.white, 0.12f, 0f)
-            };
-            var outlawBody = WesternAssets.Lit("Outlaw_Body", Art + "Characters/Outlaw/Textures/Outlaw_Albedo.png", null, Color.white, 0.1f, 0f);
-            var outlawCoat = WesternAssets.Lit("Outlaw_Coat", Art + "Characters/Outlaw/Textures/Outlaw_Coat.png", null, Color.white, 0.1f, 0f);
             var gunMats = BuildGunMaterials();
 
             var player = GameObject.Find("Player");
             var enemy = GameObject.Find("Enemy");
-            var pf = BuildFighter(player, Art + "Characters/Sheriff/Sheriff.fbx", "Sheriff", sheriffCtrl, bulletPrefab, gunMats, false,
-                r => r.sharedMaterial = sheriffMats["Lit"], new Vector3(0f, 0f, -3.5f), 0f);
-            var ef = BuildFighter(enemy, Art + "Characters/Outlaw/Outlaw.fbx", "Outlaw", outlawCtrl, bulletPrefab, gunMats, true,
-                r => r.sharedMaterial = r.name.Contains("Coat") ? outlawCoat : outlawBody, new Vector3(0f, 0f, 3.5f), 180f);
+            var jackMats = CastKit.Materials("Jack", "Jack", Color.white);
+            var foeMats = CastKit.Materials("Outlaw", "Outlaw", Color.white);
+            var pf = BuildFighter(player, CharacterImporter.CastFbx("Jack"), "Sheriff", sheriffCtrl, bulletPrefab, gunMats, false,
+                r => r.sharedMaterials = jackMats, new Vector3(0f, 0f, -3.5f), 0f);
+            var ef = BuildFighter(enemy, CharacterImporter.CastFbx("Outlaw"), "Outlaw", outlawCtrl, bulletPrefab, gunMats, true,
+                r => r.sharedMaterials = foeMats, new Vector3(0f, 0f, 3.5f), 180f);
 
             var manager = Object.FindFirstObjectByType<DuelManager>();
             SetRef(manager, "playerFighter", pf);
@@ -420,7 +416,7 @@ namespace LastDraw.Editor
             exploreLabel.fontStyle = FontStyles.Bold;
 
             Label("Credits", canvas.transform,
-                "Sheriff model: \"Cowboy – western 01\" by ALTEREGO, CC BY 4.0 (decimated, rigged, recoloured) · Colt Navy by Steven Jurriaans, CC BY 4.0 (decimated, re-oriented) · Animation base: Quaternius UAL2 (CC0) · Poly Haven (CC0)",
+                "Characters: MakeHuman / MPFB base and assets (CC0), outfits made for this game · Colt Navy by Steven Jurriaans, CC BY 4.0 (decimated, re-oriented) · Animation base: Quaternius UAL2 (CC0) · Poly Haven (CC0)",
                 16, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 16), new Vector2(-40, 36), TextAlignmentOptions.Center, new Color(1f, 0.9f, 0.75f, 0.7f));
         }
 

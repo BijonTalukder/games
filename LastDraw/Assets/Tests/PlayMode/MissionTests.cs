@@ -404,5 +404,50 @@ namespace LastDraw.Tests
             Assert.IsFalse(hook.EndingShown);
             Assert.AreEqual(MissionStage.FindHouse, MissionState.Stage);
         }
+
+        [UnityTest]
+        public IEnumerator PursuingOutlawWalksWithAnAnimationClipInsteadOfSliding()
+        {
+            yield return Load();
+            var o = dir.Outlaws[0]; var la = o.GetComponent<LocomotionAnimator>();
+            Assert.IsNotNull(la); Assert.IsTrue(la.Active);
+            yield return Wait(0.4f);
+            Assert.Less(la.Speed, 0.05f, "Standing outlaw is idle");
+            mover().Teleport(o.transform.position + new Vector3(0f, 0f, -9f));
+            o.Provoke();
+            float best = 0f, end = Time.realtimeSinceStartup + 2.0f; Vector3 p0 = o.transform.position;
+            while (Time.realtimeSinceStartup < end) { best = Mathf.Max(best, la.Speed); yield return null; }
+            Assert.Greater((o.transform.position - p0).magnitude, 0.8f, "The outlaw came after Jack");
+            Assert.Greater(best, 0.8f, "and his legs moved with him");
+        }
+
+        private PlayerMover mover() => jack.GetComponent<PlayerMover>();
+
+        [UnityTest]
+        public IEnumerator FacesHaveBlendshapesAndReactToMood()
+        {
+            yield return Load();
+            var jf = jack.GetComponent<FaceController>(); Assert.IsNotNull(jf, "Jack face controller");
+            var o = dir.Outlaws[0]; var of = o.GetComponent<FaceController>(); Assert.IsNotNull(of);
+            foreach (var n in new[] { "Happy", "Laugh", "Sad", "Angry", "Surprised", "Fear", "Confused", "Skeptical", "Disgusted", "Determined", "Wink", "Blink", "Talk" })
+            {
+                Assert.GreaterOrEqual(jf.Weight(n), 0f, "Jack mesh has the " + n + " blendshape");
+                Assert.GreaterOrEqual(of.Weight(n), 0f, "Outlaw mesh has the " + n + " blendshape");
+            }
+            jf.Current = FaceController.Mood.Happy; yield return Wait(0.6f);
+            Assert.Greater(jf.Weight("Happy"), 0.8f);
+            jf.Current = FaceController.Mood.Sad; yield return Wait(0.8f);
+            Assert.Greater(jf.Weight("Sad"), 0.8f); Assert.Less(jf.Weight("Happy"), 0.1f, "only one expression at a time");
+            jf.Current = FaceController.Mood.Neutral;
+            o.Provoke(); yield return Wait(0.6f);
+            Assert.Greater(of.Weight("Angry"), 0.8f, "pursuing outlaw looks angry");
+            // being shot at frightens Jack for a moment
+            dir.DamageJack(1f); yield return Wait(0.4f);
+            Assert.Greater(jf.Weight("Fear"), 0.6f, "Jack flinches when hit");
+            // blink happens within a few seconds
+            float max = 0f; float end = Time.realtimeSinceStartup + 6f;
+            while (Time.realtimeSinceStartup < end) { max = Mathf.Max(max, jf.Blink); yield return null; }
+            Assert.Greater(max, 0.8f, "Jack blinks");
+        }
     }
 }

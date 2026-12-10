@@ -103,14 +103,7 @@ namespace LastDraw.Editor
             var cc = root.AddComponent<CharacterController>();
             cc.height = 1.75f; cc.radius = 0.3f; cc.center = new Vector3(0, 0.875f, 0); cc.stepOffset = 0.3f; cc.slopeLimit = 50f; cc.skinWidth = 0.04f;
 
-            var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Characters/Sheriff/Sheriff.fbx"));
-            model.name = "JackModel"; model.transform.SetParent(root.transform, false);
-            model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);   // the rigged FBX faces -Z
-            var mat = WesternAssets.Lit("Sheriff_Body", Art + "Characters/Sheriff/Textures/Sheriff_Albedo.png", null, Color.white, 0.12f, 0f);
-            foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>())
-            {
-                r.sharedMaterial = mat; r.updateWhenOffscreen = false; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            }
+            var model = CastKit.Spawn("Jack", "Jack", Color.white, root.transform, "JackModel");
             var anim = model.GetComponent<Animator>() ?? model.AddComponent<Animator>();
             anim.runtimeAnimatorController = ctrl; anim.applyRootMotion = false; anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
@@ -121,6 +114,9 @@ namespace LastDraw.Editor
             var loco = root.AddComponent<ProceduralLocomotion>();
             WesternSceneBuilder.SetRef(loco, "animator", anim);
             WesternSceneBuilder.SetRef(loco, "mover", mover);
+            var clips = root.AddComponent<LocomotionAnimator>();
+            WesternSceneBuilder.SetRef(clips, "animator", anim); WesternSceneBuilder.SetFloat(clips, "runClipSpeed", RunClipSpeed);
+            WesternSceneBuilder.SetRef(loco, "clips", clips); WesternSceneBuilder.SetBool(loco, "clipDriven", true);
             return root;
         }
 
@@ -131,28 +127,23 @@ namespace LastDraw.Editor
             var idle = WesternAssets.Clips("Assets/Art/Animations/Animations.fbx").FirstOrDefault(c => c.name == "Sheriff_Idle");
             AssetDatabase.DeleteAsset(path);
             var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
-            var sm = ctrl.layers[0].stateMachine;
-            var s = sm.AddState("Idle"); s.motion = idle; s.writeDefaultValues = true; sm.defaultState = s;
+            AddLocomotion(ctrl, idle);
             EditorUtility.SetDirty(ctrl);
             return ctrl;
         }
 
-        static MissionNpc BuildNpc(string name, string display, bool outlaw, Vector3 pos, float yaw, RuntimeAnimatorController ctrl, Color bodyTint, Color coatTint, float scale = 1f)
+        static MissionNpc BuildNpc(string name, string display, bool outlaw, Vector3 pos, float yaw, RuntimeAnimatorController ctrl, string cast, Color skinTint, float scale = 1f)
         {
             var root = new GameObject(name); root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
             var cc = root.AddComponent<CharacterController>();
             cc.height = 1.75f; cc.radius = 0.35f; cc.center = new Vector3(0, 0.875f, 0); cc.stepOffset = 0.3f; cc.skinWidth = 0.04f;
-            var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(Art + "Characters/Outlaw/Outlaw.fbx"));
-            model.name = "Model"; model.transform.SetParent(root.transform, false);
-            model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            // every man is his own model (face, build, hat, clothes), so nobody is a clone
+            var model = CastKit.Spawn(cast, name, skinTint, root.transform, "Model", false);
             model.transform.localScale = Vector3.one * scale;
-            // same mesh, own paint: each man gets a different shirt, coat and build so they are not clones
-            var body = WesternAssets.Lit("Npc_" + name + "_Body", Art + "Characters/Outlaw/Textures/Outlaw_Albedo.png", null, bodyTint, 0.1f, 0f);
-            var coat = WesternAssets.Lit("Npc_" + name + "_Coat", Art + "Characters/Outlaw/Textures/Outlaw_Coat.png", null, coatTint, 0.1f, 0f);
-            foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>())
-            { r.sharedMaterial = r.name.Contains("Coat") ? coat : body; r.updateWhenOffscreen = false; }
             var anim = model.GetComponent<Animator>() ?? model.AddComponent<Animator>();
             anim.runtimeAnimatorController = ctrl; anim.applyRootMotion = false; anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            var walkAnim = root.AddComponent<LocomotionAnimator>();   // outlaws really walk and run when they come for Jack
+            WesternSceneBuilder.SetRef(walkAnim, "animator", anim); WesternSceneBuilder.SetFloat(walkAnim, "runClipSpeed", RunClipSpeed);
             var npc = root.AddComponent<MissionNpc>(); npc.npcName = display; npc.isOutlaw = outlaw;
             return npc;
         }
@@ -160,10 +151,10 @@ namespace LastDraw.Editor
         static void BuildMission(Canvas canvas, GameObject jack, TMP_FontAsset font)
         {
             var ctrl = BuildNpcController();
-            var a = BuildNpc("Outlaw_Saloon", "Outlaw", true, new Vector3(9f, 0f, 4f), -100f, ctrl, new Color(1f, 0.9f, 0.78f), new Color(0.95f, 0.75f, 0.6f), 1.02f);
-            var b = BuildNpc("Outlaw_Well", "Outlaw", true, new Vector3(-7f, 0f, 10f), 80f, ctrl, new Color(0.72f, 0.9f, 0.78f), new Color(0.6f, 0.75f, 0.65f), 0.97f);
-            var c = BuildNpc("Outlaw_Stable", "Outlaw", true, new Vector3(8f, 0f, -12f), -80f, ctrl, new Color(0.78f, 0.8f, 1f), new Color(0.7f, 0.7f, 0.95f), 1.05f);
-            var silas = BuildNpc("Silas", "Silas Reed", false, new Vector3(1f, 0f, 16f), 180f, ctrl, new Color(0.62f, 0.58f, 0.58f), new Color(0.28f, 0.28f, 0.34f), 1.1f);   // taller, grey-haired look, black long coat
+            var a = BuildNpc("Outlaw_Saloon", "Outlaw", true, new Vector3(9f, 0f, 4f), -100f, ctrl, "Outlaw", new Color(1f, 0.97f, 0.94f), 1.02f);
+            var b = BuildNpc("Outlaw_Well", "Outlaw", true, new Vector3(-7f, 0f, 10f), 80f, ctrl, "Outlaw2", new Color(1f, 0.95f, 0.9f), 0.97f);
+            var c = BuildNpc("Outlaw_Stable", "Outlaw", true, new Vector3(8f, 0f, -12f), -80f, ctrl, "Outlaw3", Color.white, 1.05f);
+            var silas = BuildNpc("Silas", "Silas Reed", false, new Vector3(1f, 0f, 16f), 180f, ctrl, "Silas", new Color(0.97f, 0.96f, 0.98f), 1.08f);   // taller, grey, all in black
             silas.gameObject.SetActive(false);
 
             var hudGo = new GameObject("MissionHud"); hudGo.transform.SetParent(canvas.transform, false);
@@ -265,10 +256,33 @@ namespace LastDraw.Editor
             var idle = WesternAssets.Clips("Assets/Art/Animations/Animations.fbx").FirstOrDefault(c => c.name == "Sheriff_Idle");
             AssetDatabase.DeleteAsset(path);
             var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
-            var sm = ctrl.layers[0].stateMachine;
-            var s = sm.AddState("Idle"); s.motion = idle; s.writeDefaultValues = true; sm.defaultState = s;
+            AddLocomotion(ctrl, idle);
             EditorUtility.SetDirty(ctrl);
             return ctrl;
+        }
+
+        /// <summary>Ground speed of the Mixamo walk and run clips on the cast rig (clip speed on X Bot x leg-length ratio 0.93), m/s.</summary>
+        public const float WalkClipSpeed = 1.66f, RunClipSpeed = 5.27f;
+
+        /// <summary>One state: a 1D blend tree Idle - Walk - Run on "Speed" (m/s), played at "Rate". Falls back to the old idle clip if the Mixamo clips are missing.</summary>
+        static void AddLocomotion(AnimatorController ctrl, AnimationClip fallbackIdle)
+        {
+            var sm = ctrl.layers[0].stateMachine;
+            AnimationClip idle = CharacterImporter.MixamoClip("M_Idle"), walk = CharacterImporter.MixamoClip("M_Walk"), run = CharacterImporter.MixamoClip("M_Run");
+            if (idle == null || walk == null || run == null)
+            {
+                Debug.LogWarning("[LastDraw] Mixamo locomotion clips missing: using the single idle clip");
+                var s0 = sm.AddState("Idle"); s0.motion = fallbackIdle; s0.writeDefaultValues = true; sm.defaultState = s0; return;
+            }
+            ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            ctrl.AddParameter("Rate", AnimatorControllerParameterType.Float);
+            var ps = ctrl.parameters; ps[1].defaultFloat = 1f; ctrl.parameters = ps;
+            var s = ctrl.CreateBlendTreeInController("Locomotion", out BlendTree tree, 0);
+            tree.blendType = BlendTreeType.Simple1D; tree.blendParameter = "Speed"; tree.useAutomaticThresholds = false;
+            tree.AddChild(idle, 0f); tree.AddChild(walk, WalkClipSpeed); tree.AddChild(run, RunClipSpeed);
+            s.writeDefaultValues = true; s.speedParameterActive = true; s.speedParameter = "Rate"; s.iKOnFeet = true;
+            sm.defaultState = s;
+            EditorUtility.SetDirty(tree);
         }
 
         static Camera BuildCamera(Transform jack, ExplorationControls controls)

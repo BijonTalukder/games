@@ -72,6 +72,55 @@ namespace LastDraw.Tests
             mover.Teleport(new Vector3(0f, 0.02f, 20f)); tpc.SetHeading(0f, 12f); yield return Wait(0.8f); yield return Snap(dir, "13_toward_church");
         }
 
+        /// <summary>Records idle, walk, run, sprint, duck, duck-walk and jump from a side and a front camera as numbered frames (30 fps) for a video.</summary>
+        [UnityTest]
+        public IEnumerator CaptureLocomotionVideo()
+        {
+            string dir = System.Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) { Assert.Ignore("CAPTURE_DIR not set"); yield break; }
+            dir = Path.Combine(dir, "video"); Directory.CreateDirectory(dir);
+            SceneManager.LoadScene("ExplorationScene");
+            yield return null; yield return null;
+            InputGate.Clear();
+            var controls = Object.FindFirstObjectByType<ExplorationControls>();
+            var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            var mover = Object.FindFirstObjectByType<PlayerMover>();
+            var face = mover.GetComponent<FaceController>();
+            var cam = new GameObject("VidCam").AddComponent<Camera>(); cam.CopyFrom(Camera.main); cam.enabled = false; cam.fieldOfView = 38f;
+            var rt = new RenderTexture(960, 540, 24, RenderTextureFormat.ARGB32); var tex = new Texture2D(960, 540, TextureFormat.RGB24, false);
+            int n = 0; Time.captureFramerate = 30;
+            tpc.SetHeading(0f, 14f); controls.OverrideMove = Vector2.zero;
+            IEnumerator Shoot(int frames, Vector3 local, float lookUp)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    yield return null;
+                    var j = mover.transform; cam.transform.position = j.position + j.right * local.x + Vector3.up * local.y + j.forward * local.z;
+                    cam.transform.LookAt(j.position + Vector3.up * lookUp);
+                    cam.targetTexture = rt; cam.Render(); cam.targetTexture = null;
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 960, 540), 0, 0); tex.Apply(); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(dir, "f_" + (n++).ToString("D4") + ".png"), tex.EncodeToPNG());
+                }
+            }
+            var side = new Vector3(4.2f, 1.2f, 1.2f); var front = new Vector3(1.4f, 1.3f, 4.6f); var close = new Vector3(0.25f, 1.62f, 1.1f);
+            yield return Shoot(30, side, 0.95f);                                                     // idle
+            controls.OverrideMove = new Vector2(0f, 0.4f); yield return Shoot(90, side, 0.95f);      // walk
+            controls.OverrideMove = new Vector2(0f, 1f); yield return Shoot(75, side, 0.95f);        // run
+            controls.SetSprint(true); yield return Shoot(60, side, 0.95f);                           // sprint
+            controls.SetSprint(false); controls.OverrideMove = Vector2.zero; yield return Shoot(25, side, 0.95f);
+            controls.SetDuck(true); yield return Shoot(40, side, 0.8f);                              // duck
+            controls.OverrideMove = new Vector2(0f, 0.6f); yield return Shoot(60, side, 0.8f);       // duck-walk
+            controls.OverrideMove = Vector2.zero; controls.SetDuck(false); yield return Shoot(25, side, 0.95f);
+            controls.QueueJump(); yield return Shoot(40, side, 0.95f);                               // jump
+            mover.Teleport(new Vector3(-8f, 0.02f, -18f)); yield return Shoot(10, front, 0.95f);
+            controls.OverrideMove = new Vector2(0f, 0.4f); yield return Shoot(75, front, 0.95f);     // walk, front view
+            controls.OverrideMove = new Vector2(0f, 1f); yield return Shoot(60, front, 0.95f);       // run, front view
+            controls.OverrideMove = Vector2.zero; yield return Shoot(20, close, 1.62f);              // face close-up: expressions
+            foreach (var m in new[] { FaceController.Mood.Happy, FaceController.Mood.Laugh, FaceController.Mood.Angry, FaceController.Mood.Surprised, FaceController.Mood.Sad, FaceController.Mood.Wink, FaceController.Mood.Neutral })
+            { if (face != null) face.Current = m; yield return Shoot(28, close, 1.62f); }
+            Time.captureFramerate = 0; Object.Destroy(rt); Object.Destroy(tex);
+        }
+
         [UnityTest]
         public IEnumerator CaptureMission()
         {
