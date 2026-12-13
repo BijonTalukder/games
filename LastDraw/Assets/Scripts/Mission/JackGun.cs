@@ -26,6 +26,7 @@ namespace LastDraw
             if (Time.time < nextShot) return false;
             var cam = Camera.main; if (cam == null) return false;
             nextShot = Time.time + cooldown; ShotsFired++;
+            var body = GetComponent<LocomotionAnimator>(); if (body != null) body.Shoot();
             Vector3 aim = cam.transform.forward; Vector3 flat = Vector3.ProjectOnPlane(aim, Vector3.up);
             if (flat.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(flat);
 

@@ -29,6 +29,11 @@ namespace LastDraw.Editor
         {
             ("Idle", "M_Idle", true), ("Walking", "M_Walk", true), ("FastRun", "M_Run", true),
             ("WalkingBackwards", "M_WalkBack", true), ("LeftTurn", "M_TurnLeft", false), ("RightTurn", "M_TurnRight", false),
+            ("FallingIdle", "M_Fall", true), ("CrouchingIdle", "M_CrouchIdle", true), ("CrouchedWalking", "M_CrouchWalk", true),
+            ("PistolIdle", "M_Aim", true), ("Shooting", "M_Shoot", false), ("Dying", "M_Die", false),
+            // imported for later use, not wired into a controller yet
+            ("Reloading", "M_Reload", false), ("PistolWalk", "M_AimWalk", true), ("RunToStop", "M_RunStop", false),
+            ("Jumping", "M_Jump", false), ("FallingToLanding", "M_Land", false), ("SittingIdle", "M_Sit", true),
         };
         public static AnimationClip MixamoClip(string clip)
         {
@@ -151,6 +156,7 @@ namespace LastDraw.Editor
             var c = src[0];
             c.name = clipName; c.loopTime = loop; c.loopPose = loop;
             c.lockRootRotation = true; c.keepOriginalOrientation = true;
+            c.rotationOffset = 180f;     // Mixamo faces +Z, the cast rig (like the duel clips) faces -Z and the model is turned round in the scene
             c.lockRootHeightY = true; c.keepOriginalPositionY = true;
             c.lockRootPositionXZ = false;
             imp.clipAnimations = new[] { c };

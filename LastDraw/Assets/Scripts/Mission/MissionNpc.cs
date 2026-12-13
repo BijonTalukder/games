@@ -47,11 +47,16 @@ namespace LastDraw
         {
             cc = GetComponent<CharacterController>(); home = transform.position; homeRot = transform.rotation; Health = maxHealth;
             model = transform.childCount > 0 ? transform.GetChild(0) : null;
+            body = GetComponent<LocomotionAnimator>(); if (model != null) modelScale = model.localScale;
             FaceController.Ensure(gameObject);
         }
 
+        private LocomotionAnimator body; private Vector3 modelScale = Vector3.one;
+        private bool ClipPoses => body != null && body.HasPoseClips;
+
         public void ResetToHome()
         {
+            if (body != null) { body.Dead = false; body.Crouched = false; }
             cc.enabled = true; transform.SetPositionAndRotation(home, homeRot);
             if (model != null) { model.localPosition = Vector3.zero; model.localRotation = Quaternion.Euler(0f, 180f, 0f); }
             State = Awareness.Idle; warnTimer = farTimer = grabTimer = 0f; Health = maxHealth; LeaveCover();
@@ -83,7 +88,8 @@ namespace LastDraw
         public void SetDeadSilently()
         {
             LeaveCover(); State = Awareness.Dead; cc.enabled = false;
-            if (model != null) { model.localRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Euler(-88f, 0f, 0f); model.localPosition = new Vector3(0f, 0.18f, 0f); }
+            if (ClipPoses) { body.Dead = true; body.Crouched = false; }      // the dying clip lays him down
+            else if (model != null) { model.localRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Euler(-88f, 0f, 0f); model.localPosition = new Vector3(0f, 0.18f, 0f); }
         }
 
         private void Update()
@@ -155,6 +161,7 @@ namespace LastDraw
         private void SetCrouch(bool crouched)
         {
             if (model == null || IsDead) return;
+            if (ClipPoses) { body.Crouched = crouched; return; }           // real crouch clip instead of squashing the model
             model.localScale = new Vector3(1f, Mathf.MoveTowards(model.localScale.y, crouched ? 0.68f : 1f, Time.deltaTime * 4f), 1f);
         }
 
@@ -162,7 +169,7 @@ namespace LastDraw
         {
             if (cover != null && cover.Taken == this) cover.Taken = null;
             cover = null; peeking = false; peekTimer = 0f;
-            if (model != null) model.localScale = Vector3.one;
+            if (ClipPoses) body.Crouched = false; else if (model != null) model.localScale = Vector3.one;
         }
 
         private void GiveUpCheck(MissionDirector dir)
@@ -183,6 +190,7 @@ namespace LastDraw
             bool hit = Random.value < acc;
             JackGun.Tracer(transform.position + Vector3.up * 1.4f, dir.Player.position + Vector3.up * (hit ? 1.1f : 1.1f + Random.Range(-1.2f, 1.2f)), new Color(1f, 0.55f, 0.3f));
             JackGun.PlayShot(transform.position, 0.6f);
+            if (body != null) body.Shoot();
             if (hit) dir.DamageJack(shotDamage); else dir.Hud.Bark(npcName, "Missed! Again!", 1.2f);
         }
 

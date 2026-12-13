@@ -115,6 +115,11 @@ namespace LastDraw.Tests
             mover.Teleport(new Vector3(-8f, 0.02f, -18f)); yield return Shoot(10, front, 0.95f);
             controls.OverrideMove = new Vector2(0f, 0.4f); yield return Shoot(75, front, 0.95f);     // walk, front view
             controls.OverrideMove = new Vector2(0f, 1f); yield return Shoot(60, front, 0.95f);       // run, front view
+            controls.OverrideMove = Vector2.zero; yield return Shoot(20, front, 0.95f);
+            var jg = mover.GetComponent<JackGun>(); var three = new Vector3(2.2f, 1.5f, 2.6f);
+            if (jg != null) { jg.TryFire(); yield return Shoot(25, three, 1.2f); jg.TryFire(); yield return Shoot(50, three, 1.2f); }   // shoot twice, arm comes down
+            var body = mover.GetComponent<LocomotionAnimator>();
+            if (body != null) { body.Dead = true; yield return Shoot(100, three, 0.6f); body.Dead = false; yield return Shoot(25, three, 0.95f); }   // dying clip, then up again
             controls.OverrideMove = Vector2.zero; yield return Shoot(20, close, 1.62f);              // face close-up: expressions
             foreach (var m in new[] { FaceController.Mood.Happy, FaceController.Mood.Laugh, FaceController.Mood.Angry, FaceController.Mood.Surprised, FaceController.Mood.Sad, FaceController.Mood.Wink, FaceController.Mood.Neutral })
             { if (face != null) face.Current = m; yield return Shoot(28, close, 1.62f); }

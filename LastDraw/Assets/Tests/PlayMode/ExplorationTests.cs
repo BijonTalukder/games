@@ -336,6 +336,37 @@ namespace LastDraw.Tests
         }
 
         [UnityTest]
+        public IEnumerator JumpCrouchAndCrouchWalkUseTheirOwnClips()
+        {
+            yield return Load();
+            var clips = mover.GetComponent<LocomotionAnimator>(); var anim = mover.GetComponentInChildren<Animator>();
+            Assert.IsTrue(clips.HasPoseClips, "Controller has falling / crouch / dying states");
+            Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
+            yield return Wait(0.5f);
+            float standHead = head.position.y - mover.transform.position.y;
+            controls.QueueJump();
+            yield return Wait(0.35f);
+            Assert.IsFalse(mover.IsGrounded);
+            Assert.IsTrue(anim.GetCurrentAnimatorStateInfo(0).IsName("Air") || anim.GetNextAnimatorStateInfo(0).IsName("Air"), "Falling clip in the air");
+            yield return Wait(1.2f);
+            Assert.IsTrue(mover.IsGrounded);
+            Assert.IsTrue(anim.GetCurrentAnimatorStateInfo(0).IsName("Locomotion"), "Back to locomotion after landing");
+            Assert.AreEqual(standHead, head.position.y - mover.transform.position.y, 0.08f, "Stands at full height again after landing");
+            controls.SetDuck(true);
+            yield return Wait(0.8f);
+            Assert.IsTrue(anim.GetCurrentAnimatorStateInfo(0).IsName("Crouch"), "Crouch state");
+            Assert.Greater(ClipWeight(anim, "M_CrouchIdle"), 0.9f, "Crouch idle clip while still");
+            Assert.Less(head.position.y - mover.transform.position.y, standHead - 0.3f, "Head is clearly lower while ducking");
+            tpc.SetHeading(0f, 14f); controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(1.0f);
+            Assert.Greater(ClipWeight(anim, "M_CrouchWalk"), 0.8f, "Crouch-walk clip while moving");
+            controls.OverrideMove = Vector2.zero; controls.SetDuck(false);
+            yield return Wait(0.8f);
+            Assert.IsTrue(anim.GetCurrentAnimatorStateInfo(0).IsName("Locomotion"));
+            Assert.AreEqual(standHead, head.position.y - mover.transform.position.y, 0.08f, "Stands back up");
+        }
+
+        [UnityTest]
         public IEnumerator BlendBetweenIdleWalkAndRunHasNoPoseSnap()
         {
             yield return Load();
@@ -360,6 +391,43 @@ namespace LastDraw.Tests
             Time.captureFramerate = 0; controls.SetSprint(false);
             Debug.Log("[SNAP] worst per-frame limb jump = " + worst.ToString("F3") + " m");
             Assert.Less(worst, 0.25f, "No snapping between animations");
+        }
+
+        [UnityTest]
+        public IEnumerator BodyAndStrideFaceTheWayJackTravels()
+        {
+            yield return Load();
+            Time.captureFramerate = 60;
+            var anim = mover.GetComponentInChildren<Animator>();
+            Transform foot = anim.GetBoneTransform(HumanBodyBones.LeftFoot), toes = anim.GetBoneTransform(HumanBodyBones.LeftToes), hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            Transform shL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm), shR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Assert.IsNotNull(toes, "toe bone mapped");
+            tpc.SetHeading(0f, 14f);
+            foreach (var move in new[] { 0f, 0.4f, 1f })
+            {
+                controls.OverrideMove = new Vector2(0f, move);
+                yield return Frames(50);
+                float toe = 0f, chest = 0f, low = float.MaxValue, stanceVel = 0f; int n = 0, stance = 0; Vector3 last = Vector3.zero; float lastY = 0f;
+                var ys = new System.Collections.Generic.List<float>(); var vs = new System.Collections.Generic.List<float>(); var ts = new System.Collections.Generic.List<float>();
+                for (int i = 0; i < 90; i++)
+                {
+                    yield return null;
+                    Vector3 f = mover.transform.forward;
+                    float toeNow = Vector3.Dot(Vector3.ProjectOnPlane(toes.position - foot.position, Vector3.up).normalized, f);
+                    chest += Vector3.Dot(Vector3.Cross(shR.position - shL.position, Vector3.up).normalized, f);   // cross(left-to-right shoulder line, up) is the way the chest faces
+                    Vector3 local = foot.position - hips.position;
+                    if (i > 0) { ys.Add(foot.position.y); vs.Add(Vector3.Dot(local - last, f) * 60f); ts.Add(toeNow); }
+                    last = local; n++;
+                }
+                foreach (var y in ys) low = Mathf.Min(low, y);
+                for (int i = 0; i < ys.Count; i++) if (ys[i] < low + 0.025f) { stanceVel += vs[i]; toe += ts[i]; stance++; }   // only while the foot is on the ground: a runner's swinging foot folds right back
+                stanceVel = stance > 0 ? stanceVel / stance : 0f; toe = stance > 0 ? toe / stance : 0f;
+                Debug.Log("[FACING] move=" + move + " toesAhead=" + toe.ToString("F2") + " chestAhead=" + (chest / n).ToString("F2") + " stanceFootVelRelBody=" + stanceVel.ToString("F2") + " speed=" + mover.PlanarSpeed.ToString("F2"));
+                Assert.Greater(toe, 0.5f, "Planted toes point the way Jack faces (move " + move + ")");
+                Assert.Greater(chest / n, 0.5f, "Chest faces the way Jack faces (move " + move + ")");
+                if (move > 0f) Assert.Less(stanceVel, -0.5f * mover.PlanarSpeed, "The planted foot travels backwards under the body (move " + move + ")");
+            }
+            Time.captureFramerate = 0;
         }
 
         [UnityTest]

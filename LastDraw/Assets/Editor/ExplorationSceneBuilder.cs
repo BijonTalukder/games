@@ -262,7 +262,7 @@ namespace LastDraw.Editor
         }
 
         /// <summary>Ground speed of the Mixamo walk and run clips on the cast rig (clip speed on X Bot x leg-length ratio 0.93), m/s.</summary>
-        public const float WalkClipSpeed = 1.66f, RunClipSpeed = 5.27f;
+        public const float WalkClipSpeed = 1.66f, RunClipSpeed = 5.27f, CrouchClipSpeed = 0.88f;
 
         /// <summary>One state: a 1D blend tree Idle - Walk - Run on "Speed" (m/s), played at "Rate". Falls back to the old idle clip if the Mixamo clips are missing.</summary>
         static void AddLocomotion(AnimatorController ctrl, AnimationClip fallbackIdle)
@@ -283,6 +283,52 @@ namespace LastDraw.Editor
             s.writeDefaultValues = true; s.speedParameterActive = true; s.speedParameter = "Rate"; s.iKOnFeet = true;
             sm.defaultState = s;
             EditorUtility.SetDirty(tree);
+
+            // ---- falling, crouch, dying (base layer) and the gun arm (upper-body layer); each part is skipped if its clips are missing
+            AnimationClip fall = CharacterImporter.MixamoClip("M_Fall"), cIdle = CharacterImporter.MixamoClip("M_CrouchIdle"), cWalk = CharacterImporter.MixamoClip("M_CrouchWalk");
+            AnimationClip die = CharacterImporter.MixamoClip("M_Die"), aim = CharacterImporter.MixamoClip("M_Aim"), shoot = CharacterImporter.MixamoClip("M_Shoot");
+            if (fall == null || cIdle == null || cWalk == null || die == null) { Debug.LogWarning("[LastDraw] Mixamo fall/crouch/die clips missing: code-made poses stay in use"); return; }
+            ctrl.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("Crouch", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("Dead", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("Shoot", AnimatorControllerParameterType.Trigger);
+            ps = ctrl.parameters; foreach (var p in ps) if (p.name == "Grounded") p.defaultBool = true; ctrl.parameters = ps;
+            var crouch = ctrl.CreateBlendTreeInController("Crouch", out BlendTree ctree, 0);
+            ctree.blendType = BlendTreeType.Simple1D; ctree.blendParameter = "Speed"; ctree.useAutomaticThresholds = false;
+            ctree.AddChild(cIdle, 0f); ctree.AddChild(cWalk, CrouchClipSpeed);
+            crouch.writeDefaultValues = true; crouch.speedParameterActive = true; crouch.speedParameter = "Rate";
+            var air = sm.AddState("Air"); air.motion = fall; air.writeDefaultValues = true;
+            var dead = sm.AddState("Dead"); dead.motion = die; dead.writeDefaultValues = true;
+            void Link(AnimatorState from, AnimatorState to, float blend, string param, bool value, string param2 = null, bool value2 = false)
+            {
+                var t = from.AddTransition(to); t.hasExitTime = false; t.duration = blend; t.hasFixedDuration = true; t.interruptionSource = TransitionInterruptionSource.Destination;
+                t.AddCondition(value ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, param);
+                if (param2 != null) t.AddCondition(value2 ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0, param2);
+            }
+            Link(s, crouch, 0.22f, "Crouch", true); Link(crouch, s, 0.22f, "Crouch", false);
+            Link(s, air, 0.12f, "Grounded", false); Link(crouch, air, 0.12f, "Grounded", false);
+            Link(air, s, 0.16f, "Grounded", true, "Crouch", false); Link(air, crouch, 0.16f, "Grounded", true, "Crouch", true);
+            var toDead = sm.AddAnyStateTransition(dead); toDead.hasExitTime = false; toDead.duration = 0.12f; toDead.canTransitionToSelf = false;
+            toDead.AddCondition(AnimatorConditionMode.If, 0, "Dead");
+            Link(dead, s, 0.15f, "Dead", false);
+            EditorUtility.SetDirty(ctree);
+            if (aim == null || shoot == null) return;
+            const string maskPath = "Assets/Art/Animations/UpperBody.mask";
+            var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(maskPath);
+            if (mask == null) { mask = new AvatarMask(); AssetDatabase.CreateAsset(mask, maskPath); }
+            for (int i = 0; i < (int)AvatarMaskBodyPart.LastBodyPart; i++)
+            {
+                var part = (AvatarMaskBodyPart)i;
+                mask.SetHumanoidBodyPartActive(part, part == AvatarMaskBodyPart.LeftArm || part == AvatarMaskBodyPart.RightArm || part == AvatarMaskBodyPart.LeftFingers || part == AvatarMaskBodyPart.RightFingers);
+            }
+            EditorUtility.SetDirty(mask);
+            var upper = new AnimatorStateMachine { name = "UpperBody", hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(upper, ctrl);
+            var aimState = upper.AddState("Aim"); aimState.motion = aim; aimState.writeDefaultValues = true; upper.defaultState = aimState;
+            var shootState = upper.AddState("Shoot"); shootState.motion = shoot; shootState.writeDefaultValues = true;
+            var fire = upper.AddAnyStateTransition(shootState); fire.hasExitTime = false; fire.duration = 0.04f; fire.canTransitionToSelf = true; fire.AddCondition(AnimatorConditionMode.If, 0, "Shoot");
+            var back = shootState.AddTransition(aimState); back.hasExitTime = true; back.exitTime = 0.6f; back.duration = 0.15f;
+            ctrl.AddLayer(new AnimatorControllerLayer { name = "UpperBody", stateMachine = upper, avatarMask = mask, defaultWeight = 0f, blendingMode = AnimatorLayerBlendingMode.Override });
         }
 
         static Camera BuildCamera(Transform jack, ExplorationControls controls)

@@ -7,7 +7,7 @@
 | Asset | Source / author | License | Used for | Changes |
 |---|---|---|---|---|
 | MakeHuman base mesh + system assets via MPFB | MakeHuman community | CC0 | Jack, Outlaw, Outlaw2, Outlaw3, Silas (`Assets/Art/Characters/Cast`, built by `Tools/CharacterBuilder`) | Per-character body, recoloured clothes, painted vest and stubble, modelled hat/gloves/belt/bandana, 13 face blendshapes; about 28k verts, 10 materials each |
-| Mixamo clips: Idle, Walking, Fast Run, Walking Backwards, Left Turn, Right Turn | Mixamo / Adobe | Royalty-free (not CC), owner-approved exception | Locomotion blend tree (Idle, Walking, Fast Run); the other three are imported but not wired yet | Humanoid retarget |
+| Mixamo clips (18 files in `Assets/Art/Animations/Mixamo`) | Mixamo / Adobe | Royalty-free (not CC), owner-approved exception | In use: Idle, Walking, Fast Run (locomotion), Crouching Idle, Crouched Walking (crouch), Falling Idle (air), Dying, Pistol Idle and Shooting (upper-body layer). Imported but not wired: Walking Backwards, Left/Right Turn, Run To Stop, Jumping, Falling To Landing, Reloading, Pistol Walk, Sitting Idle | Humanoid retarget, 180° rotation offset |
 | Cowboy – western 01 | ALTEREGO (Sketchfab) | CC BY 4.0 | Earlier Sheriff/Outlaw models, no longer placed in the scenes | Decimated, re-rigged, recolored Outlaw, long coat, second holster |
 | Colt Navy revolver | Steven Jurriaans (Sketchfab) | CC BY 4.0 | All revolvers | Decimated (~14k tris), re-oriented, muzzle marker |
 | Universal Animation Library 2 | Quaternius | CC0 | Skeleton and base poses; duel clips authored procedurally in Blender | — |
@@ -21,7 +21,7 @@
 
 | Need | Needed by | Source ideas (must be CC0 / CC-BY) |
 |---|---|---|
-| Jump, fall, land, crouch idle, crouch walk, run-to-stop, pistol idle/walk, shoot, reload, death clips for exploration (walk and run are in) | M01 | Mixamo (owner-approved). UAL2 Standard was checked: it has no walk, run, crouch or jump clips |
+| Wiring of the already imported take-off / landing, run-to-stop, turn-in-place, reload and aim-walk clips; a revolver in Jack's hand in the town scene | M01 | Clips are in the project (Mixamo); the revolver model is the duel one |
 | NPC characters (townsfolk, bartender, deputy, Sarah, Daniel, Kane, Silas, Voss) | M01–M10 | More `Tools/CharacterBuilder` characters (MakeHuman, CC0), Quaternius packs, Kenney |
 | Interior kit: house, saloon, sheriff's office, jail, church, mine | M01–M08 | Poly Haven (CC0) props, Kenney kits, Blender-built boxes |
 | Wagons, carts, hitching posts, lamps, windmill, well, wanted posters | M01 | Poly Haven, Quaternius, Kenney |

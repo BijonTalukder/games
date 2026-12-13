@@ -266,6 +266,7 @@ namespace LastDraw
         private IEnumerator DeathRoutine()
         {
             Busy = true; JackDead = true; hud.HidePrompt();
+            var body = player != null ? player.GetComponent<LocomotionAnimator>() : null; if (body != null) body.Dead = true;
             hud.Say("", "You're down. Dust Creek goes dark... then you wake up where you last felt safe.");
             while (hud.DialogueOpen) yield return null;
             RestoreCheckpoint();
@@ -284,6 +285,7 @@ namespace LastDraw
             MissionNpc.ClearAlert();
             TeleportPlayer(MissionState.Checkpoint, MissionState.CheckpointYaw);
             JackHealth = MaxHealth; JackDead = false; hud.SetHealth(1f);
+            var body = player != null ? player.GetComponent<LocomotionAnimator>() : null; if (body != null) body.Dead = false;
             hud.Bark("", "Back at the last checkpoint.", 3f);
             Busy = false;
         }

@@ -62,6 +62,8 @@ In this order: (1) Pixel 7 verification of Step 0; (2) Step 1 Part A APK and pho
 ## Log
 - 2026-12-09: prototype committed and pushed; APK installed on the Pixel 7.
 - 2026-12-10: Step 0 touch-aim + marker and Step 1 camera changes implemented and tested; documentation set written (this folder).
+- 2026-12-10: new cast (MakeHuman / MPFB, CC0) with 13 face blendshapes for Jack, three outlaws and Silas; `FaceController`; Mixamo Idle / Walking / Fast Run blend tree. Committed and pushed at the owner's request before the full suite had run.
+- 2026-12-13: character movement pass. Root cause of the foot slide found by measurement: the Mixamo clips face +Z while the cast rig faces -Z, so the body was turned backwards and the planted foot moved at twice the ground speed (slide ratio 1.9). Fixed with a 180° rotation offset at import: slide ratio walk 0.11, run 0.21, sprint 0.38 (limits 0.5 / 0.4 / 0.55, unchanged). Animator states added from Mixamo clips: Crouch (idle + walk blend tree), Air (falling), Dead (dying) and an arms-only UpperBody layer (aim, shoot) for Jack and the mission NPCs. Duel fixes for the new rig: leg shots aim at a knee instead of the empty point between the feet, the chest aim point is the sternum with its own hurtbox. 92 PlayMode tests: 88 passed, 0 failed, 4 skipped (capture harnesses). Not done: take-off / landing clips, run-to-stop, turn-in-place, reload and aim-walk are imported but not wired; Jack holds no revolver in the town scene; with the arms-only mask the aim pose points higher than level; not yet built or tested on the Pixel 7.
 
 ---
 

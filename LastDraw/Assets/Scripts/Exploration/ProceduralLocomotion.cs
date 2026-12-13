@@ -152,7 +152,9 @@ namespace LastDraw
             Vector3 right = mover.transform.right;
             bool byClip = ClipDriven;
             float proc = byClip ? 0f : 1f;                    // 1: synthesise the stride here, 0: the clips own it
-            if (byClip) clips.Weight = grounded ? 1f : 0f;     // no running in the air
+            bool poseClips = byClip && clips.HasPoseClips;      // falling / crouch clips exist: no code-made tuck or squat
+            if (byClip) { clips.Weight = grounded ? 1f : 0f; clips.Grounded = grounded; clips.Crouched = mover.IsCrouched; }
+            float pose = poseClips ? 0f : 1f;
             float amp = swingDeg * moveBlend * (1f - airBlend) * proc;
             float kneeMax = Mathf.Lerp(34f, 105f, runBlend) * moveBlend * (1f - airBlend) * proc;
             float sL = Mathf.Sin(phase), sR = Mathf.Sin(phase + Mathf.PI);
@@ -162,11 +164,11 @@ namespace LastDraw
 
             // jump: both thighs forward with knees tucked
             float tuck = 38f * airBlend;
-            swingL += tuck * 0.9f; swingR += tuck * 0.5f;
-            bendL += 70f * airBlend; bendR += 85f * airBlend;
+            swingL += tuck * 0.9f * pose; swingR += tuck * 0.5f * pose;
+            bendL += 70f * airBlend * pose; bendR += 85f * airBlend * pose;
             LastThighSwing = Mathf.Max(byClip ? MeasuredSwing() * moveBlend * (1f - airBlend) : amp, tuck);   // stride amplitude (not the instantaneous angle, which crosses zero every step)
 
-            float cAngle = crouchAngle * crouchBlend;
+            float cAngle = crouchAngle * crouchBlend * pose;
 
             // pelvis twists against the shoulders: the main thing that makes a stride look human instead of robotic
             float twist = Mathf.Lerp(4f, 9f, runBlend) * moveBlend * (1f - airBlend) * proc;
@@ -200,10 +202,10 @@ namespace LastDraw
             if (armL != null && armR != null)
             {
                 float armAmp = Mathf.Lerp(12f, 52f, runBlend) * moveBlend * (1f - airBlend) * proc;
-                float lift = 26f * airBlend;
+                float lift = 26f * airBlend * pose;
                 armL.rotation = Quaternion.AngleAxis(-(-armAmp * sL + lift), right) * armL.rotation;
                 armR.rotation = Quaternion.AngleAxis(-(-armAmp * sR + lift), right) * armR.rotation;
-                float elbow = Mathf.Lerp(8f, 95f, runBlend) * moveBlend * proc + 20f * airBlend;
+                float elbow = Mathf.Lerp(8f, 95f, runBlend) * moveBlend * proc + 20f * airBlend * pose;
                 if (foreL != null) foreL.rotation = Quaternion.AngleAxis(-elbow, right) * foreL.rotation;
                 if (foreR != null) foreR.rotation = Quaternion.AngleAxis(-elbow, right) * foreR.rotation;
             }
@@ -212,7 +214,7 @@ namespace LastDraw
             LookHead(dt);
 
             // lean into the run, hunch while ducking
-            float lean = 20f * runBlend * moveBlend * proc + 18f * crouchBlend;
+            float lean = 20f * runBlend * moveBlend * proc + 18f * crouchBlend * pose;
             if (spine != null) spine.rotation = Quaternion.AngleAxis(lean * 0.6f, right) * spine.rotation;
             if (chest != null) chest.rotation = Quaternion.AngleAxis(lean * 0.4f, right) * chest.rotation;
         }

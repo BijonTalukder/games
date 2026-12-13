@@ -140,7 +140,12 @@ namespace LastDraw
             switch (zone)
             {
                 case AimZone.Head: return HeadPoint.position;
-                case AimZone.Legs: return transform.position + Vector3.up * 0.5f;
+                case AimZone.Legs:
+                {
+                    // aim at a real leg: on a wide stance the point between the feet is empty air
+                    Transform knee = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightLowerLeg) : null;
+                    return knee != null ? knee.position : transform.position + Vector3.up * 0.5f;
+                }
                 default: return ChestPoint.position;
             }
         }

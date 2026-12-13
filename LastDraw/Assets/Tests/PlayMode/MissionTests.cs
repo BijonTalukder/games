@@ -424,6 +424,31 @@ namespace LastDraw.Tests
         private PlayerMover mover() => jack.GetComponent<PlayerMover>();
 
         [UnityTest]
+        public IEnumerator FiringRaisesTheGunArmAndDeadMenPlayTheDyingClip()
+        {
+            yield return LoadFight();
+            var body = jack.GetComponent<LocomotionAnimator>(); var gun = jack.GetComponent<JackGun>();
+            Assert.IsTrue(body.HasAimLayer, "Jack's controller has the upper-body aim layer");
+            Assert.Less(body.AimWeight, 0.05f, "Arms are free until he shoots");
+            Assert.IsTrue(gun.TryFire());
+            yield return Wait(0.3f);
+            Assert.AreEqual(1, body.ShotsShown);
+            Assert.Greater(body.AimWeight, 0.9f, "Gun arm is up right after the shot");
+            yield return Wait(1.6f);
+            Assert.Less(body.AimWeight, 0.1f, "and comes back down");
+            var o = dir.Outlaws[0]; var ob = o.GetComponent<LocomotionAnimator>(); var oa = o.GetComponentInChildren<Animator>();
+            Transform hips = oa.GetBoneTransform(HumanBodyBones.Hips);
+            float standing = hips.position.y - o.transform.position.y;
+            for (int i = 0; i < 5 && !o.IsDead; i++) o.TakeHit(1f);
+            Assert.IsTrue(o.IsDead);
+            yield return Wait(3.0f);
+            Assert.IsTrue(ob.Dead);
+            Assert.IsTrue(oa.GetCurrentAnimatorStateInfo(0).IsName("Dead"), "Dying clip");
+            Assert.Less(hips.position.y - o.transform.position.y, standing * 0.45f, "He ends up on the ground");
+        }
+
+
+        [UnityTest]
         public IEnumerator FacesHaveBlendshapesAndReactToMood()
         {
             yield return Load();

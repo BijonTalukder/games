@@ -196,13 +196,17 @@ namespace LastDraw.Editor
             var head = anim.GetBoneTransform(HumanBodyBones.Head);
             var headPt = new GameObject("HeadPoint").transform; headPt.SetParent(head, false); headPt.position = head.position + Vector3.up * 0.1f;
             var chestBone = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
-            var chestPt = new GameObject("ChestPoint").transform; chestPt.SetParent(chestBone, false); chestPt.position = chestBone.position;
+            var chestPt = new GameObject("ChestPoint").transform; chestPt.SetParent(chestBone, false);
+            // the aim point is the sternum (between the chest bone and the neck), not the bone joint, which sits near the belly on some rigs
+            var neckBone = anim.GetBoneTransform(HumanBodyBones.Neck) ?? head;
+            chestPt.position = Vector3.Lerp(chestBone.position, neckBone.position, 0.5f);
             so.FindProperty("headPoint").objectReferenceValue = headPt;
             so.FindProperty("chestPoint").objectReferenceValue = chestPt;
             so.ApplyModifiedPropertiesWithoutUndo();
 
             AddHurtbox(anim, HumanBodyBones.Head, 0.13f, 1f, fighter, Vector3.up * 0.08f);
             AddHurtbox(anim, HumanBodyBones.Chest, 0.21f, 1f, fighter, Vector3.zero);
+            if (anim.GetBoneTransform(HumanBodyBones.UpperChest) != null) AddHurtbox(anim, HumanBodyBones.UpperChest, 0.2f, 1f, fighter, chestPt.position - chestBone.position);
             AddHurtbox(anim, HumanBodyBones.Spine, 0.2f, 1f, fighter, Vector3.zero);
             AddHurtbox(anim, HumanBodyBones.Hips, 0.2f, 1f, fighter, Vector3.zero);
             AddHurtbox(anim, HumanBodyBones.RightUpperLeg, 0.12f, 1f, fighter, Vector3.zero);
