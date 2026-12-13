@@ -31,3 +31,10 @@ All third-party assets below were downloaded free of charge and are used under t
 Blender 5.3 (GPL), Unity 6 (6000.0.85f2) with Universal Render Pipeline.
 
 The in-game credits line (bottom of the screen) repeats the CC BY attributions above.
+
+## Added 2026-12-13 (Mission 01 valley)
+
+- **Crowd characters** (Eli, Martha, Clara, Amos, Billy, Hank, Gus, Bram, Tobias, Vance, Rider1-4): built with `Tools/CharacterBuilder` in light mode from the MakeHuman / MPFB base mesh and asset pack (CC0). Hats, belts, bandanas and recolouring made for this game.
+- **Trees, bushes, rocks, cliffs, roads, windmill, bridge, wagon, tents, well, graves, smithy, card table, posters**: generated in code for this game (`Assets/Editor/Wilderness.cs`, `TownLife.cs`). No third-party content.
+- **Wind, bird calls, fire crackle**: synthesised in code (`Assets/Scripts/Mission/Ambience.cs`). No audio files.
+- **Horse** ("Horse" by Quaternius, https://poly.pizza/m/qvTrSG9pZF): CC0 1.0. Converted from GLB to FBX with Blender (duplicate actions removed), recoloured per horse; saddle and blanket made for this game. Hoof sound synthesised in code.

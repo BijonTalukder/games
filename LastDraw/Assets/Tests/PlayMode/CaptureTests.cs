@@ -208,5 +208,61 @@ namespace LastDraw.Tests
             }
             Assert.IsTrue(manager.IsDuelOver);
         }
+
+        /// <summary>Stills of the valley: stands Jack at each landmark and looks around, plus two high views.</summary>
+        [UnityTest]
+        public IEnumerator CaptureWorldTour()
+        {
+            string dir = System.Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) { Assert.Ignore("CAPTURE_DIR not set"); yield break; }
+            dir = Path.Combine(dir, "world"); Directory.CreateDirectory(dir);
+            MissionState.Reset();
+            SceneManager.LoadScene("ExplorationScene");
+            yield return null; yield return null;
+            InputGate.Clear();
+            var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            var md = Object.FindFirstObjectByType<MissionDirector>();
+            IEnumerator Wait(float sec) { float e = Time.realtimeSinceStartup + sec; while (Time.realtimeSinceStartup < e) yield return null; }
+            (string, Vector3, float)[] shots =
+            {
+                ("01_town_start", new Vector3(-8f, 0.02f, -18f), 20f), ("02_town_north_end", new Vector3(6f, 0.02f, 24f), 10f), ("03_road_out", new Vector3(10f, 0.02f, 44f), 0f),
+                ("04_crossroads", WorldLayout.Crossroads + new Vector3(-2f, 0, -5f), 30f), ("05_farm", WorldLayout.Farm + new Vector3(0, 0, -12f), 10f), ("06_windmill", WorldLayout.Windmill + new Vector3(8f, 0, -10f), -40f),
+                ("07_bridge", WorldLayout.Bridge + new Vector3(-16f, 0, -3f), 80f), ("08_wagon", WorldLayout.Wagon + new Vector3(-7f, 0, -3f), 70f), ("09_camp", WorldLayout.Camp + new Vector3(16f, 0, -6f), -70f),
+                ("10_forest_edge", new Vector3(3f, 0, 118f), 10f), ("11_forest_path", new Vector3(9f, 0, 136f), 25f), ("12_burnt_tree", WorldLayout.BurntTree + new Vector3(-3f, 0, -8f), 20f),
+                ("13_well", WorldLayout.Well + new Vector3(7f, 0, -4f), -60f), ("14_graves", WorldLayout.Graves + new Vector3(5f, 0, -5f), -45f), ("15_path_before_bend", new Vector3(-30f, 0, 176f), -30f),
+                ("20_saloon_porch", new Vector3(-7f, 0, -10.5f), -90f), ("21_church_josiah", new Vector3(-6f, 0, 14.5f), 0f), ("22_smithy", new Vector3(10f, 0, 16.5f), 80f), ("23_sheriff_wall", new Vector3(-9.5f, 0, -1.5f), -90f),
+                ("24_store_hotel", new Vector3(0f, 0, 4f), 60f), ("25_camp_close", WorldLayout.Camp + new Vector3(9f, 0, -7f), -55f), ("26_tobias", WorldLayout.HunterBlind + new Vector3(-4.5f, 0, -4.5f), 45f),
+                ("16_ridge_gap", new Vector3(-37f, 0, 190f), -85f), ("17_house_yard", WorldLayout.HouseDoor + new Vector3(4f, 0, -1f), -85f), ("18_hunter_blind", WorldLayout.HunterBlind + new Vector3(-6f, 0, -6f), 45f),
+            };
+            foreach (var (label, pos, yaw) in shots)
+            {
+                md.TeleportPlayer(pos + Vector3.up * 0.02f, yaw); tpc.SetHeading(yaw, 12f);
+                yield return Wait(0.8f);
+                yield return Snap(dir, label);
+            }
+            // on horseback
+            { Horse bess = null; foreach (var h in Horse.All) if (h.horseName == "Bess") bess = h;
+              if (bess != null)
+              {
+                  md.TeleportPlayer(bess.transform.position + new Vector3(-3.0f, 0f, -2.5f), 50f); tpc.SetHeading(50f, 10f); yield return Wait(0.8f); yield return Snap(dir, "40_horse_at_rail");
+                  md.MountHorse(bess); tpc.SetHeading(90f, 12f); yield return Wait(1.0f); yield return Snap(dir, "41_mounted_behind");
+                  tpc.SetHeading(0f, 8f); yield return Wait(0.6f); yield return Snap(dir, "42_mounted_side");
+                  var ctl = Object.FindFirstObjectByType<ExplorationControls>(); tpc.SetHeading(-60f, 12f); yield return null; yield return null;
+                  ctl.OverrideMove = new Vector2(0f, 1f); ctl.SetSprint(true); yield return Wait(1.8f); tpc.SetHeading(20f, 8f); yield return Wait(0.5f); yield return Snap(dir, "43_gallop");
+                  ctl.OverrideMove = Vector2.zero; ctl.SetSprint(false); yield return Wait(2f); md.Dismount(); yield return Wait(0.3f);
+              } }
+            // the HUD as the player sees it (crosshair, map, objective, FPS): draw the overlay canvas through the camera for these frames
+            var canvas = Object.FindFirstObjectByType<Canvas>(); var cam0 = Camera.main;
+            canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam0; canvas.planeDistance = 0.5f;
+            md.TeleportPlayer(new Vector3(-8f, 0.02f, -18f), 20f); tpc.SetHeading(20f, 12f); yield return Wait(1.0f); yield return Snap(dir, "30_hud_town");
+            MissionState.SetFlag("clue_josiah"); MissionState.SetFlag("place_crossroads"); MissionState.SetFlag("place_farm");
+            md.TeleportPlayer(new Vector3(9f, 0.02f, 40f), 0f); tpc.SetHeading(0f, 8f); tpc.Zoom = 1f; yield return Wait(1.2f); yield return Snap(dir, "31_hud_zoomed_road");
+            tpc.Zoom = 0f; canvas.renderMode = RenderMode.ScreenSpaceOverlay; yield return Wait(0.3f);
+            var cam = Camera.main; tpc.enabled = false; float far = cam.farClipPlane; cam.farClipPlane = 600f;
+            cam.transform.SetPositionAndRotation(new Vector3(0f, 150f, -70f), Quaternion.Euler(42f, 0f, 0f)); yield return null; yield return Snap(dir, "90_valley_from_south");
+            cam.transform.SetPositionAndRotation(new Vector3(0f, 260f, 90f), Quaternion.Euler(90f, 0f, 0f)); yield return null; yield return Snap(dir, "91_top_down");
+            cam.transform.SetPositionAndRotation(WorldLayout.House + new Vector3(30f, 30f, -30f), Quaternion.LookRotation(new Vector3(-30f, -30f, 30f))); yield return null; yield return Snap(dir, "92_clearing_above");
+            cam.farClipPlane = far; tpc.enabled = true;
+        }
     }
 }

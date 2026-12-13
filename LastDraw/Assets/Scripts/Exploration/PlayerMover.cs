@@ -60,6 +60,10 @@ namespace LastDraw
             cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
         }
 
+        private bool wasPushing; private float lockedYaw; private Vector2 lockedInput;
+        /// <summary>Camera yaw that "stick up" currently means.</summary>
+        public float MoveYaw => lockedYaw;
+
         private void Update()
         {
             if (controls == null) return;
@@ -78,7 +82,14 @@ namespace LastDraw
             // heading from camera yaw
             Vector2 input = controls.Move;
             Transform yawSource = cameraYaw != null ? cameraYaw : (Camera.main != null ? Camera.main.transform : null);
-            Quaternion heading = Quaternion.Euler(0f, yawSource != null ? yawSource.eulerAngles.y : 0f, 0f);
+            // owner (2026-12-13): only the joystick steers Jack. The direction is read from the camera at the moment the stick is pushed
+            // and kept until it is released, so looking around (or aiming) while running does not bend his path.
+            bool pushing = input.magnitude >= 0.01f;
+            // A clearly new stick direction (more than 25 degrees off the one that was locked) is a new decision, so it reads the camera again:
+            // otherwise, after looking round, "stick left" would send him somewhere that is not left on the screen.
+            if (pushing && (!wasPushing || Vector2.Angle(input, lockedInput) > 25f)) { lockedYaw = yawSource != null ? yawSource.eulerAngles.y : 0f; lockedInput = input; }
+            wasPushing = pushing;
+            Quaternion heading = Quaternion.Euler(0f, lockedYaw, 0f);
             Vector3 wish = heading * new Vector3(input.x, 0f, input.y);
             IsSprinting = controls.Sprint && !IsCrouched && input.magnitude > 0.5f;
             float top = IsCrouched ? crouchSpeed : IsSprinting ? sprintSpeed : Mathf.Lerp(walkSpeed, runSpeed, Mathf.InverseLerp(0.55f, 1f, input.magnitude));

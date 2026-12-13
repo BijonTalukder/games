@@ -15,12 +15,20 @@ namespace LastDraw
         private static readonly int CrouchId = Animator.StringToHash("Crouch");
         private static readonly int DeadId = Animator.StringToHash("Dead");
         private static readonly int ShootId = Animator.StringToHash("Shoot");
+        private static readonly int SitId = Animator.StringToHash("Sit");
 
         [SerializeField] private Animator animator;
         [SerializeField, Min(0.1f)] private float runClipSpeed = 5.27f;        // ground speed of the run clip on this rig, m/s
         [SerializeField, Min(0.1f)] private float crouchClipSpeed = 0.88f;     // ground speed of the crouch-walk clip, m/s
         [SerializeField, Min(0.01f)] private float damp = 0.1f;
-        [SerializeField, Min(0.1f)] private float aimHold = 0.9f;              // seconds the gun arm stays up after a shot
+        [SerializeField, Min(0.1f)] private float aimHold = 1.6f;              // seconds the gun arm stays up after a shot
+        [SerializeField] private Transform gun, holsterSocket, handSocket;     // optional revolver: holstered until the arm comes up
+
+        private Transform armR, armL, handR;
+        /// <summary>Where the gun points while aiming (world direction); null = straight ahead.</summary>
+        public Vector3? AimDirection { get; set; }
+        public bool GunInHand { get; private set; }
+        public Transform Gun => gun;
 
         private Vector3 last; private bool hasLast, hasParams, hasStates; private float vel, aimUntil = -1f, aimWeight; private int aimLayer = -1;
 
@@ -32,6 +40,11 @@ namespace LastDraw
         public bool Grounded { get; set; } = true;
         public bool Crouched { get; set; }
         public bool Dead { get; set; }
+        /// <summary>Holds the gun up and on the aim line for as long as this is set (Jack while zoomed in).</summary>
+        public bool Aiming { get; set; }
+        /// <summary>Sitting on a crate or a bench (only people who stay put: camp outlaws, card players).</summary>
+        public bool Sitting { get; set; }
+        private bool hasSit;
         /// <summary>The controller has the Speed parameter (walk / run clips).</summary>
         public bool Active => hasParams;
         /// <summary>The controller also has falling, crouch and dying clips, so no code-made pose is needed for them.</summary>
@@ -48,21 +61,27 @@ namespace LastDraw
             {
                 if (p.nameHash == SpeedId) hasParams = true;
                 if (p.nameHash == GroundedId) hasStates = true;
+                if (p.nameHash == SitId) hasSit = true;
             }
             for (int i = 1; i < animator.layerCount; i++) if (animator.GetLayerName(i) == "UpperBody") aimLayer = i;
+            if (animator.isHuman)
+            {
+                armR = animator.GetBoneTransform(HumanBodyBones.RightUpperArm); armL = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                handR = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            }
         }
 
         /// <summary>Raises the gun arm, plays the recoil and keeps aiming for a moment.</summary>
         public void Shoot()
         {
-            if (aimLayer < 0 || Dead) return;
+            if (aimLayer < 0 || Dead || !animator.isActiveAndEnabled) return;
             aimUntil = Time.time + aimHold; ShotsShown++;
             animator.SetTrigger(ShootId);
         }
 
         private void Update()
         {
-            if (!hasParams) return;
+            if (!hasParams || !animator.isActiveAndEnabled) return;
             float dt = Time.deltaTime; Vector3 p = transform.position;
             float measured = 0f;
             if (hasLast && dt > 1e-5f)
@@ -77,11 +96,34 @@ namespace LastDraw
             else Rate = Speed > runClipSpeed ? Mathf.Min(1.35f, Speed / runClipSpeed) : 1f;
             animator.SetFloat(SpeedId, Speed); animator.SetFloat(RateId, Rate);
             if (hasStates) { animator.SetBool(GroundedId, Grounded); animator.SetBool(CrouchId, Crouched); animator.SetBool(DeadId, Dead); }
+            if (hasSit) animator.SetBool(SitId, Sitting && !Dead);
             if (aimLayer >= 0)
             {
-                aimWeight = Mathf.MoveTowards(aimWeight, !Dead && Time.time < aimUntil ? 1f : 0f, dt / (Time.time < aimUntil ? 0.08f : 0.3f));
+                bool up = !Dead && (Aiming || Time.time < aimUntil);
+                aimWeight = Mathf.MoveTowards(aimWeight, up ? 1f : 0f, dt / (up ? (Time.time < aimUntil ? 0.06f : 0.16f) : 0.35f));
                 animator.SetLayerWeight(aimLayer, aimWeight);
             }
+        }
+
+        // After the Animator: the aim clip is played on the arms only, so where the hands end up depends on the body under them.
+        // Swing both upper arms by the same small rotation so the gun hand lies on the aim line, then seat the revolver.
+        private void LateUpdate()
+        {
+            if (aimLayer < 0 || !animator.isActiveAndEnabled) return;
+            bool up = aimWeight > 0.35f;
+            if (gun != null && holsterSocket != null && handSocket != null && up != GunInHand)
+            {
+                GunInHand = up; gun.SetParent(up ? handSocket : holsterSocket, false);
+                gun.localPosition = Vector3.zero; gun.localRotation = Quaternion.identity;
+            }
+            if (aimWeight < 0.001f || armR == null || handR == null) return;
+            Vector3 want = AimDirection ?? transform.forward; if (want.sqrMagnitude < 1e-4f) want = transform.forward;
+            want.Normalize();
+            Vector3 have = (handR.position - armR.position).normalized;
+            Quaternion fix = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(have, want), aimWeight);
+            armR.rotation = fix * armR.rotation;
+            if (armL != null) armL.rotation = fix * armL.rotation;
+            if (GunInHand && gun != null) gun.rotation = Quaternion.LookRotation(want, Vector3.up);
         }
     }
 }

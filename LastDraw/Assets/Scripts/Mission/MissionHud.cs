@@ -69,8 +69,9 @@ namespace LastDraw
             flash = fl.gameObject.AddComponent<Image>(); flash.color = new Color(0.8f, 0.05f, 0.05f, 0f); flash.raycastTarget = false;
             var ch = Rect("Crosshair", rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(80f, 80f));
             Text(ch, "+", 64f, TextAlignmentOptions.Center, new Color(1f, 1f, 1f, 0.5f));
-            var bk = Rect("Bark", rt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(1300f, 60f));
-            bark = Text(bk, "", 34f, TextAlignmentOptions.Center, new Color(1f, 0.93f, 0.75f));
+            var bk = Rect("Bark", rt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -235f), new Vector2(1250f, 120f));     // below the title, hints and map, so long lines do not run over them
+            bark = Text(bk, "", 31f, TextAlignmentOptions.Center, new Color(1f, 0.93f, 0.75f)); bark.enableWordWrapping = true;
+            bark.fontMaterial.EnableKeyword("UNDERLAY_ON"); bark.fontMaterial.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, 0.85f)); bark.fontMaterial.SetFloat("_UnderlaySoftness", 0.35f); bark.fontMaterial.SetFloat("_UnderlayOffsetY", -0.6f);
             var pBtn = Rect("InteractButton", rt, new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-640f, 300f), new Vector2(330f, 96f));
             Panel(pBtn, new Color(0.95f, 0.72f, 0.25f, 0.95f), true);
             interactButton = pBtn.gameObject.AddComponent<Button>();
@@ -149,13 +150,16 @@ namespace LastDraw
             healthFill.GetComponent<Image>().color = Color.Lerp(new Color(0.85f, 0.2f, 0.15f, 0.95f), new Color(0.35f, 0.8f, 0.4f, 0.95f), t);
         }
         public float HealthFill => healthFill != null ? healthFill.anchorMax.x : 1f;
-        public void Flash() { flashAlpha = 0.45f; }
+        public void Flash() { flashAlpha = 0.45f; flashColor = new Color(0.8f, 0.05f, 0.05f); }
+        /// <summary>A warm wash over the screen for a moment: something Jack remembers.</summary>
+        public void Glow() { flashAlpha = 0.5f; flashColor = new Color(1f, 0.9f, 0.68f); }
+        private Color flashColor = new Color(0.8f, 0.05f, 0.05f);
         public string BarkText => bark != null ? bark.text : "";
 
         private void Update()
         {
             if (DialogueOpen) InputGate.Block(0.12f);
-            if (flash != null && flashAlpha > 0f) { flashAlpha = Mathf.MoveTowards(flashAlpha, 0f, Time.unscaledDeltaTime * 1.2f); flash.color = new Color(0.8f, 0.05f, 0.05f, flashAlpha); }
+            if (flash != null && flashAlpha > 0f) { flashAlpha = Mathf.MoveTowards(flashAlpha, 0f, Time.unscaledDeltaTime * 1.2f); flash.color = new Color(flashColor.r, flashColor.g, flashColor.b, flashAlpha); }
             if (bark != null && bark.text.Length > 0 && Time.unscaledTime > barkUntil) bark.text = "";
         }
     }

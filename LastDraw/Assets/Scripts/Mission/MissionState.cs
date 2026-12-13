@@ -23,13 +23,15 @@ namespace LastDraw
         }
         public static void SetFlag(string f) { Flags.Add(f); }
         public static bool Has(string f) => Flags.Contains(f);
+        /// <summary>Clues to where the Miller place is (flags named clue_*). Each one tightens the search area on the map.</summary>
+        public static int ClueCount { get { int n = 0; foreach (var f in Flags) if (f.StartsWith("clue_")) n++; return n; } }
         public static void SaveCheckpoint(Vector3 pos, float yaw = 0f) { HasCheckpoint = true; Checkpoint = pos; CheckpointYaw = yaw; DeadAtCheckpoint.Clear(); foreach (var d in Dead) DeadAtCheckpoint.Add(d); }
 
         public static string Objective(MissionStage s)
         {
             switch (s)
             {
-                case MissionStage.FindHouse: return "Find Jack's old house";
+                case MissionStage.FindHouse: return ClueCount == 0 ? "Find Jack's old house. Ask around: nobody has seen it in years" : "Find Jack's old house (clues: " + Mathf.Min(ClueCount, 3) + "/3)";
                 case MissionStage.HouseFound: return "Silas Reed is waiting at the end of the street";
                 case MissionStage.SilasDuel: return "Face Silas Reed";
                 default: return "Mission complete";

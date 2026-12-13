@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 namespace LastDraw.Editor
 {
     /// <summary>Procedural western street built from CC0 Poly Haven textures/props; all static for batching.</summary>
-    public static class Environment
+    public static partial class Environment
     {
         const string Tex = WesternAssets.TexDir + "/";
         static Transform root;
@@ -32,10 +32,13 @@ namespace LastDraw.Editor
             }
             House(new Vector3(-3.5f, 0f, 24f), 180f, 9f, 7f, 5.4f, "CHURCH", 6);
             House(new Vector3(4f, 0f, -25f), 0f, 9f, 7f, 5f, "TELEGRAPH", 7);
-            ImportedHouse("Assets/Art/Environment/Props/quaternius_house.glb", new Vector3(13f, 0f, 27f), 200f, 10f);
+            // the Miller place is no longer at the end of the street: it stands in a forest clearing behind a rock ridge
+            ImportedHouse("Assets/Art/Environment/Props/quaternius_house.glb", WorldLayout.House, 90f, 10f);
 
             Props();
             Scenery();
+            Wilderness();
+            TownLife();
             Dust();
             foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = !t.GetComponent<ParticleSystem>();
         }
@@ -126,9 +129,10 @@ namespace LastDraw.Editor
         {
             var g = GameObject.Find("Ground");
             g.transform.SetParent(root, false);
-            g.transform.localScale = new Vector3(40f, 1f, 40f);
-            g.GetComponent<Renderer>().sharedMaterial = WesternAssets.Lit("Ground_Mud", SandTex(), Tex + "brown_mud_dry_nor_gl_1k.jpg",
-                new Color(1f, 0.97f, 0.9f), 0.05f, 0f, new Vector2(110f, 110f));
+            g.transform.localScale = new Vector3(52f, 1f, 52f); g.transform.position = new Vector3(0f, 0f, 60f);   // 520 m: the whole valley
+            g.GetComponent<Renderer>().sharedMaterial = WesternAssets.Lit("Ground_Mud", SandTex(), null,   // no normal map: tiled this far it turned the whole plain dark (and it is cheaper on the phone)
+               
+                new Color(1f, 0.97f, 0.9f), 0.05f, 0f, new Vector2(143f, 143f));
         }
 
         static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Material mat, bool collider = true)
@@ -145,6 +149,7 @@ namespace LastDraw.Editor
         static readonly Color[] Pal = { new Color(0.85f, 0.68f, 0.42f), new Color(0.50f, 0.64f, 0.52f), new Color(0.46f, 0.60f, 0.72f), new Color(0.72f, 0.52f, 0.34f), new Color(0.68f, 0.38f, 0.30f), new Color(0.72f, 0.70f, 0.64f), new Color(0.90f, 0.84f, 0.68f) };
         /// <summary>Quaternius CC0 house (glb via glTFast): scaled to a target width, sitting on the ground, with one box collider.</summary>
         public static Collider HouseCollider;
+        public static Bounds HouseBounds;
         static void ImportedHouse(string path, Vector3 pos, float yaw, float targetWidth)
         {
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -163,6 +168,28 @@ namespace LastDraw.Editor
             var col = go.AddComponent<BoxCollider>(); HouseCollider = col;
             col.center = go.transform.InverseTransformPoint(bb.center);
             col.size = new Vector3(bb.size.x, bb.size.y, bb.size.z) / k;
+            // twelve years of weather and one fire: the bright model is greyed and sooted, with its own material copies
+            WesternAssets.EnsureFolder(WesternAssets.MatDir); int mi = 0;
+            var aged = new System.Collections.Generic.Dictionary<Material, Material>();
+            foreach (var r in rs)
+            {
+                var ms = r.sharedMaterials;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    if (ms[i] == null) continue;
+                    if (!aged.TryGetValue(ms[i], out var copy))
+                    {
+                        copy = new Material(ms[i]) { name = "House_Aged_" + mi };
+                        foreach (var prop in new[] { "baseColorFactor", "_BaseColor", "_Color" })
+                            if (copy.HasProperty(prop)) { var c = copy.GetColor(prop); copy.SetColor(prop, new Color(c.r * 0.62f, c.g * 0.58f, c.b * 0.52f, c.a)); }
+                        string mp = WesternAssets.MatDir + "/House_Aged_" + mi++ + ".mat"; AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(copy, mp);
+                        aged[ms[i]] = copy;
+                    }
+                    ms[i] = copy;
+                }
+                r.sharedMaterials = ms;
+            }
+            HouseBounds = bb;
             Debug.Log("[ImportedHouse] size " + bb.size);
         }
 
@@ -259,6 +286,7 @@ namespace LastDraw.Editor
                 float a = (float)rng.NextDouble() * 6.28f, d = 28f + (float)rng.NextDouble() * 40f;
                 var r = GameObject.CreatePrimitive(PrimitiveType.Sphere); r.name = "Rock"; r.transform.SetParent(root, false);
                 r.transform.position = new Vector3(Mathf.Cos(a) * d, 0.3f, Mathf.Sin(a) * d);
+                if (WorldLayout.RoadDistance(r.transform.position) < 6f) r.transform.position += new Vector3(9f, 0f, 0f);
                 r.transform.localScale = new Vector3(1.5f + (float)rng.NextDouble() * 3f, 0.8f + (float)rng.NextDouble() * 1.6f, 1.5f + (float)rng.NextDouble() * 3f);
                 r.GetComponent<Renderer>().sharedMaterial = rock; Object.DestroyImmediate(r.GetComponent<Collider>());
             }
@@ -266,6 +294,7 @@ namespace LastDraw.Editor
             {
                 float a = (float)rng.NextDouble() * 6.28f, d = 20f + (float)rng.NextDouble() * 30f;
                 var c = new GameObject("Cactus").transform; c.SetParent(root, false); c.position = new Vector3(Mathf.Cos(a) * d, 0, Mathf.Sin(a) * d);
+                if (WorldLayout.RoadDistance(c.position) < 5f) c.position += new Vector3(8f, 0f, 0f);
                 var trunk = GameObject.CreatePrimitive(PrimitiveType.Capsule); trunk.transform.SetParent(c, false); trunk.transform.localPosition = new Vector3(0, 1.4f, 0); trunk.transform.localScale = new Vector3(0.45f, 1.4f, 0.45f);
                 var arm = GameObject.CreatePrimitive(PrimitiveType.Capsule); arm.transform.SetParent(c, false); arm.transform.localPosition = new Vector3(0.5f, 1.7f, 0); arm.transform.localScale = new Vector3(0.28f, 0.6f, 0.28f);
                 foreach (var g in new[] { trunk, arm }) { g.GetComponent<Renderer>().sharedMaterial = cactus; Object.DestroyImmediate(g.GetComponent<Collider>()); }
@@ -274,8 +303,8 @@ namespace LastDraw.Editor
             {
                 float x = -140f + i * 46f;
                 var m = GameObject.CreatePrimitive(PrimitiveType.Cube); m.name = "Mesa"; m.transform.SetParent(root, false);
-                m.transform.position = new Vector3(x, 8f + (i % 3) * 3f, 130f + (i % 2) * 20f);
-                m.transform.localScale = new Vector3(34f + (i % 3) * 10f, 16f + (i % 3) * 6f, 22f);
+                m.transform.position = new Vector3(x * 1.5f, 10f + (i % 3) * 4f, 275f + (i % 2) * 20f);
+                m.transform.localScale = new Vector3(60f + (i % 3) * 14f, 24f + (i % 3) * 8f, 26f);
                 m.GetComponent<Renderer>().sharedMaterial = mesa; Object.DestroyImmediate(m.GetComponent<Collider>());
             }
             for (int i = 0; i < 4; i++)

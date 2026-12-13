@@ -37,6 +37,18 @@ Implemented classes: `ExplorationControls` (single input source), `VirtualJoysti
 - Left virtual joystick and a right-side look area, each tracked by its own `fingerId`; the right area ignores touches that start on a button.
 - One third-person orbit camera with collision pull-in; aiming only narrows FOV and shifts the offset a little.
 
+**Changed 2026-12-13 (owner):**
+- *Only the joystick steers Jack.* `PlayerMover` reads the camera yaw at the moment the stick is pushed and keeps it until the stick is released (`MoveYaw`). Turning the camera while running no longer bends his path; letting go and pushing again takes the new camera direction.
+- *Pinch zoom.* Two fingers on the look area (`LookArea.ConsumePinch`) drive `ThirdPersonCamera.Zoom` 0..1: distance 3.6 m to 1.7 m, field of view 55 to 24 degrees, look sensitivity reduced to 42 % at full zoom.
+- *Shooting without aim assist.* `JackGun` fires along the ray through the screen centre (a crosshair is drawn there). A man is hit only if the ray passes within 0.27 m of his body line or 0.15 m of his head (`MissionNpc.HeadPoint`). Body = 1 of 3 health, head = dead. A miss still makes the noise.
+- *Local alerts.* `MissionNpc.AlertPos` / `AlertRadius`: a shout (threat, camp trespass) carries 30 m, a gunshot 55 m; only men inside the radius join (`Heard`). `MissionDirector.Outlaws` are the three town men, `ExtraOutlaws` the road and camp men, `AllOutlaws` both.
+- *Crouching* cuts the distance at which Jack is noticed to 42 %.
+- *People far away are not drawn or animated* (`MissionDirector.PeopleDrawDistance`, 65 m); bushes and small rocks are culled by screen size (LODGroup); the camp fire light switches off beyond 70 m.
+
+- *AUTO RUN* (`ExplorationControls.AutoRun`): with the stick at rest the move input is "full forward"; the stick still steers and pulling it back cancels.
+- *Aiming* (`LocomotionAnimator.Aiming`, set by `JackGun` while `ThirdPersonCamera.Zoom > 0.3`): the gun arm stays up and follows the camera; a standing Jack turns with it. `JackGun.Flash` draws the muzzle flash for Jack and for outlaws.
+- *Riding* (`Horse`, `MissionDirector.MountHorse / Dismount / IsMounted`): Jack is parented to the horse's seat, his mover and controller are off, his Animator sits; the horse reads the same move input, turns at 150 degrees per second, walks 2.3, trots 5.5 and gallops 10 m/s. The camera ignores the horse's collider and sits 1.6 m further back. Outlaw line-of-sight and bullets ignore the horse under Jack.
+
 ### 2.2 Input routing (protects Step 0)
 `InputRouter` gives touches to exactly one consumer by mode:
 - **Exploration:** left = move, right = look.
@@ -97,6 +109,7 @@ Kane wants Jack alive, so outlaws escalate in steps, depending on what Jack does
 1. **Warn:** "Keep walking, stranger." Hand on holster, no gun drawn.
 2. **Threaten:** guns drawn and aimed, order to drop the weapon and come along.
 3. **Restrain:** try to close in and grab (a short melee/grapple move) or fire a warning shot / shoot the legs.
+   *As built in Mission 01 (changed 2026-12-13 on owner feedback):* a grab no longer sends Jack back to the checkpoint. The outlaw says his line, shoves Jack about 3 m back where he stands, everyone calms down and returns to their posts, and a hint tells the player to walk up and TALK instead of running at them.
 4. **Lethal force:** only once Jack has fired on them, wounded or killed one of them, or continues to resist after the pursuit steps below have failed.
 
 **When Jack tries to flee (and has not fired on them):** fleeing alone never triggers lethal force.

@@ -2,6 +2,8 @@
 
 *For owner approval before any environment work. Source documents: GAME_VISION, STORY_BIBLE, MISSION_DESIGN, ASSET_CATALOG. Layout diagram: `Proposals/town_layout_proposal.png`.*
 
+> **2026-12-13: the valley around the town is built** (see `MISSION_DESIGN.md`, "Mission 01, enlarged"). The town itself is still the six-building street below plus a smith's yard, a card table on the saloon porch and notices on the sheriff's wall; the layout proposal in sections 1–10 is still a proposal. Coordinates of the valley are in `Assets/Scripts/Mission/WorldLayout.cs`: crossroads (10, 62), Hollis farm (0, 108), bridge (76, 74), camp (-66, 76), burnt tree (14, 146), old well (-22, 160), graves (-14, 169), Miller house (-58, 192). The family graves moved from the proposed town graveyard to the old well.
+
 ## 0. Setting check (1884, American Southwest)
 Period-correct: wooden false-front buildings, board sidewalks and verandas, oil lanterns (no electricity), telegraph poles and wire, hitching posts and horse troughs, wind pumps, barbed-wire and rail fences, tintype photographs and wanted posters, a brick or stone bank at most. Tin roofs are rare, so most roofs are wood shingle. The railroad is *coming*, so there are survey stakes and notices, not tracks or a station (STORY_BIBLE: the railroad wants Dust Creek's water).
 Story constraints to respect:

@@ -33,6 +33,9 @@ Age 35. Kane's best gunslinger since Jack left. Proud, wants to prove he's faste
 - **Amos Pike** — general-store owner, scared, keeps the old photographs.
 - **Kane's gang** — unnamed outlaws; a few named lieutenants: **Cutter**, **Dutch**.
 
+- **Mission 01 townsfolk (added 2026-12-13, provisional):** **Old Josiah** (dug Henry Miller's grave beside Ruth's; not Eli Voss), **Gus** (pours at Mabel's saloon), **Kid Billy**, **Widow Hart** (Ruth Miller sewed her wedding dress), **Clara**, **Hank**, **Bram** the smith (shod the four horses that rode north the night of the fire), **Tobias** the hunter, **Mr. Vance** (Kane's man who lies to strangers). The **Hollis** family farm north of town was burned after the Miller ranch, for the same reason.
+- **Family graves:** by the old well in the forest: Ruth Miller 1862, Henry Miller 1872, and the false marker "Daniel Miller 1860-1877" (pays off in Mission 07). `TOWN_DESIGN.md` had these in a town graveyard; they are now at the well.
+
 ---
 
 ## 2. Timeline of past events

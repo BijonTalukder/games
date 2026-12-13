@@ -14,6 +14,11 @@ namespace LastDraw
     {
         public string npcName = "Outlaw";
         public bool isOutlaw = true;
+        /// <summary>Town, Road or Camp: who stands with whom.</summary>
+        public string group = "Town";
+        /// <summary>Patrol: walks these points back and forth while nothing is wrong.</summary>
+        public Vector3[] route = new Vector3[0];
+        public bool sits;
         [SerializeField] private float noticeRange = 9f, warnRange = 3.5f, restrainRange = 1.5f, pursueSpeed = 4f, giveUpRange = 20f;
         [SerializeField] private float grabTime = 1.0f, runningSpeed = 3.6f;
         [SerializeField] private float maxHealth = 3f, shootRange = 13f, shootInterval = 1.9f, shotDamage = 9f, baseAccuracy = 0.38f;
@@ -21,8 +26,18 @@ namespace LastDraw
         public static bool AreaAlert { get; private set; }
         /// <summary>True once Jack has fired a shot: outlaws then use lethal force.</summary>
         public static bool Lethal { get; private set; }
-        public static void ClearAlert() { AreaAlert = false; Lethal = false; }
-        public static void SetLethal() { Lethal = true; AreaAlert = true; }
+        public static void ClearAlert() { AreaAlert = false; Lethal = false; alertEpoch++; }
+        /// <summary>Where the trouble is and how far it carries: only outlaws inside this radius join in. A shout carries 30 m, a gunshot 55 m.</summary>
+        public static Vector3 AlertPos { get; private set; }
+        public static float AlertRadius { get; private set; }
+        private static int alertEpoch; private int heardEpoch = -1;
+        /// <summary>This man has heard the current alarm.</summary>
+        public bool Heard => heardEpoch == alertEpoch && (AreaAlert || Lethal);
+        public const float ShoutRadius = 30f, GunshotRadius = 55f;
+        /// <summary>Nobody barks before this time, so a hint on screen is not replaced at once.</summary>
+        public static float QuietUntil;
+        public static void SetLethal() { var d = MissionDirector.Instance; SetLethal(d != null && d.Player != null ? d.Player.position : AlertPos); }
+        public static void SetLethal(Vector3 at) { Lethal = true; AreaAlert = true; AlertPos = at; AlertRadius = GunshotRadius; }
 
         public Awareness State { get; private set; } = Awareness.Idle;
         public float FlatDistance { get; private set; } = 999f;
@@ -37,6 +52,19 @@ namespace LastDraw
         private float warnTimer, farTimer, barkCooldown, grabTimer, shotTimer, peekTimer;
         private CoverPoint cover;
         private bool peeking;
+        private readonly NpcSteer steer = new NpcSteer(); private int leg, legStep = 1; private float routeWait;
+        public Vector3 Home => home;
+        public int ShotsFired { get; private set; }
+        public bool LastShotBlocked { get; private set; }
+        /// <summary>Centre of the head, for shots (the head bone when the body is animated).</summary>
+        public Vector3 HeadPoint
+        {
+            get
+            {
+                if (head == null) { var a = GetComponentInChildren<Animator>(); if (a != null && a.isHuman) head = a.GetBoneTransform(HumanBodyBones.Head); }
+                return head != null ? head.position + Vector3.up * 0.09f : transform.position + Vector3.up * 1.62f;
+            }
+        }
 
         /// <summary>False while crouched behind cover: Jack's shots hit the cover instead.</summary>
         public bool Exposed => State != Awareness.Dead && (cover == null || peeking || FlatDistanceToCover() > 0.9f);
@@ -49,6 +77,7 @@ namespace LastDraw
             model = transform.childCount > 0 ? transform.GetChild(0) : null;
             body = GetComponent<LocomotionAnimator>(); if (model != null) modelScale = model.localScale;
             FaceController.Ensure(gameObject);
+            if (route != null && route.Length > 1) leg = 1;      // a patrol sets off at once
         }
 
         private LocomotionAnimator body; private Vector3 modelScale = Vector3.one;
@@ -63,16 +92,16 @@ namespace LastDraw
             gameObject.SetActive(true);
         }
 
-        public void RaiseAlert() { AreaAlert = true; if (State != Awareness.Pursuing && State != Awareness.Shooting && isOutlaw && !IsDead) State = Awareness.Pursuing; }
-        public void Provoke() { if (isOutlaw && !IsDead) State = Awareness.Pursuing; }
+        public void RaiseAlert() { if (!AreaAlert || !Lethal) { AlertPos = transform.position; AlertRadius = Mathf.Max(Lethal ? AlertRadius : 0f, ShoutRadius); } AreaAlert = true; heardEpoch = alertEpoch; if (State != Awareness.Pursuing && State != Awareness.Shooting && isOutlaw && !IsDead) State = Awareness.Pursuing; }
+        public void Provoke() { if (isOutlaw && !IsDead) { heardEpoch = alertEpoch; State = Awareness.Pursuing; } }
 
         /// <summary>A shot from Jack lands. Returns true if this hit killed him.</summary>
         public bool TakeHit(float damage = 1f)
         {
             if (IsDead || !isOutlaw) return false;
-            if (!Exposed) { SetLethal(); return false; }   // the shot hits the cover
+            if (!Exposed) { SetLethal(); heardEpoch = alertEpoch; return false; }   // the shot hits the cover
             Health -= damage;
-            SetLethal();
+            SetLethal(); heardEpoch = alertEpoch;
             if (Health > 0f) { State = Awareness.Shooting; return false; }
             Die(); return true;
         }
@@ -101,16 +130,20 @@ namespace LastDraw
             barkCooldown -= Time.deltaTime;
 
             // while Jack is talking (or being hauled off) nobody escalates: the conversation must not turn into an ambush
-            if (dir.Busy || (dir.Hud != null && dir.Hud.DialogueOpen)) { Face(to); return; }
-            bool runningAtMe = dir.PlayerSpeed > runningSpeed;
+            if (body != null) body.Sitting = sits && State == Awareness.Idle && FlatTo(home) < 0.5f;
+            if (dir.Busy || (dir.Hud != null && dir.Hud.DialogueOpen)) { if (FlatDistance < 12f) Face(to); return; }
 
-            if ((AreaAlert || Lethal) && State != Awareness.Pursuing && State != Awareness.Shooting) State = Lethal ? Awareness.Shooting : Awareness.Pursuing;
-            if (Lethal && State == Awareness.Pursuing) State = Awareness.Shooting;
+            // trouble is local: a shout or a shot only reaches the men close enough to hear it
+            if ((AreaAlert || Lethal) && heardEpoch != alertEpoch && (transform.position - AlertPos).sqrMagnitude < AlertRadius * AlertRadius) heardEpoch = alertEpoch;
+            if (Heard && State != Awareness.Pursuing && State != Awareness.Shooting) State = Lethal ? Awareness.Shooting : Awareness.Pursuing;
+            if (Lethal && Heard && State == Awareness.Pursuing) State = Awareness.Shooting;
 
             switch (State)
             {
                 case Awareness.Idle:
-                    if (FlatDistance < noticeRange) { State = Awareness.Suspicious; Say(dir, "Don't know that face."); }
+                    // a man who keeps low and quiet gets much closer before he is noticed
+                    if (FlatDistance < noticeRange * (dir.PlayerCrouched ? 0.42f : 1f)) { State = Awareness.Suspicious; Say(dir, group == "Camp" ? "Hold it. This is Kane's camp." : "Don't know that face."); }
+                    else IdleRoutine();
                     break;
                 case Awareness.Suspicious:
                     Face(to);
@@ -119,14 +152,14 @@ namespace LastDraw
                     break;
                 case Awareness.Warned:
                     Face(to); warnTimer -= Time.deltaTime;
-                    if (FlatDistance < warnRange * 0.6f && runningAtMe) { State = Awareness.Pursuing; Say(dir, "Hold it right there!"); }
-                    else if (warnTimer <= 0f || FlatDistance > warnRange * 1.6f) State = Awareness.Suspicious;
+                    // coming close, even at a run, is never an attack: Jack talks and walks on. Only a threat or a shot starts trouble.
+                    if (warnTimer <= 0f || FlatDistance > warnRange * 1.6f) State = Awareness.Suspicious;
                     break;
                 case Awareness.Pursuing:
                     Face(to);
                     if (FlatDistance <= restrainRange) { grabTimer += Time.deltaTime; if (grabTimer >= grabTime) { grabTimer = 0f; dir.Capture(this); return; } }
                     else grabTimer = Mathf.Max(0f, grabTimer - Time.deltaTime * 2f);
-                    cc.SimpleMove(to.normalized * pursueSpeed);
+                    steer.Move(cc, transform, to, pursueSpeed, FlatDistance);
                     GiveUpCheck(dir);
                     break;
                 case Awareness.Shooting:
@@ -134,7 +167,7 @@ namespace LastDraw
                     if (cover == null) cover = dir.ClaimCover(this, shootRange);
                     if (cover != null) { CoverFight(dir, to); GiveUpCheck(dir); break; }
                     bool los = HasLineOfSight(dir);
-                    if (FlatDistance > shootRange || !los) cc.SimpleMove(to.normalized * pursueSpeed);   // no cover left: close in until he can see Jack
+                    if (FlatDistance > shootRange || !los) steer.Move(cc, transform, to, pursueSpeed, FlatDistance);   // no cover left: close in until he can see Jack
                     shotTimer -= Time.deltaTime;
                     if (los && FlatDistance <= shootRange && shotTimer <= 0f) { shotTimer = shootInterval * Random.Range(0.8f, 1.3f); Shoot(dir); }
                     GiveUpCheck(dir);
@@ -142,11 +175,31 @@ namespace LastDraw
             }
         }
 
+        private float FlatTo(Vector3 p) { p -= transform.position; p.y = 0f; return p.magnitude; }
+
+        /// <summary>Nothing is wrong: walk the patrol, or go back to his post and stand (or sit) there.</summary>
+        private void IdleRoutine()
+        {
+            if (route != null && route.Length > 1)
+            {
+                Vector3 d = route[leg] - transform.position; d.y = 0f;
+                if (d.magnitude < 0.7f)
+                {
+                    routeWait += Time.deltaTime; if (routeWait < (leg == 0 || leg == route.Length - 1 ? 4f : 0.2f)) return;
+                    routeWait = 0f; if (leg + legStep < 0 || leg + legStep >= route.Length) legStep = -legStep; leg += legStep; return;
+                }
+                steer.Move(cc, transform, d, 1.45f, d.magnitude); return;
+            }
+            Vector3 h = home - transform.position; h.y = 0f;
+            if (h.magnitude > 0.6f) steer.Move(cc, transform, h, 1.6f, h.magnitude);
+            else transform.rotation = Quaternion.Slerp(transform.rotation, homeRot, 3f * Time.deltaTime);
+        }
+
         /// <summary>Run to the cover, crouch behind it, stand up for a moment to fire, crouch again.</summary>
         private void CoverFight(MissionDirector dir, Vector3 toJack)
         {
             Vector3 spot = cover.StandingSpot(dir.Player.position); Vector3 d = spot - transform.position; d.y = 0f;
-            if (d.magnitude > 0.5f) { peeking = false; cc.SimpleMove(d.normalized * pursueSpeed * 1.25f); SetCrouch(false); return; }
+            if (d.magnitude > 0.5f) { peeking = false; steer.Move(cc, transform, d, pursueSpeed * 1.25f, d.magnitude); SetCrouch(false); return; }
             peekTimer -= Time.deltaTime;
             if (peekTimer <= 0f)
             {
@@ -181,15 +234,23 @@ namespace LastDraw
         private bool HasLineOfSight(MissionDirector dir)
         {
             Vector3 from = transform.position + Vector3.up * 1.5f, at = dir.Player.position + Vector3.up * 1.2f;
-            return !Physics.Linecast(from, at, out var hit, ~0, QueryTriggerInteraction.Ignore) || hit.transform.IsChildOf(dir.Player);
+            return !Physics.Linecast(from, at, out var hit, ~0, QueryTriggerInteraction.Ignore) || hit.transform.IsChildOf(dir.Player) || dir.IsHisHorse(hit.transform);
         }
 
         private void Shoot(MissionDirector dir)
         {
             float acc = AccuracyOverride >= 0f ? AccuracyOverride : baseAccuracy * (dir.PlayerCrouched ? 0.55f : 1f) * (dir.PlayerSpeed > 3f ? 0.75f : 1f);
             bool hit = Random.value < acc;
-            JackGun.Tracer(transform.position + Vector3.up * 1.4f, dir.Player.position + Vector3.up * (hit ? 1.1f : 1.1f + Random.Range(-1.2f, 1.2f)), new Color(1f, 0.55f, 0.3f));
-            JackGun.PlayShot(transform.position, 0.6f);
+            // a bullet cannot go through a wall, a tree or a rock: with something solid in the way it is a miss, whatever the dice say
+            Vector3 muzzle = transform.position + Vector3.up * 1.65f, mark = dir.Player.position + Vector3.up * (dir.PlayerCrouched ? 0.6f : 1.1f);
+            Vector3 end = hit ? mark : mark + Vector3.up * Random.Range(-1.2f, 1.2f) + transform.right * Random.Range(-0.9f, 0.9f);
+            if (Physics.Linecast(muzzle, mark, out var wall, ~0, QueryTriggerInteraction.Ignore) && !wall.transform.IsChildOf(dir.Player) && !wall.transform.IsChildOf(transform) && !dir.IsHisHorse(wall.transform)
+                && (cover == null || !wall.transform.IsChildOf(cover.transform)))
+            { hit = false; end = wall.point; LastShotBlocked = true; }
+            else LastShotBlocked = false;
+            ShotsFired++;
+            JackGun.Tracer(transform.position + Vector3.up * 1.4f, end, new Color(1f, 0.55f, 0.3f));
+            JackGun.PlayShot(transform.position, 0.6f); JackGun.Flash(transform.position + Vector3.up * 1.4f + transform.forward * 0.5f);
             if (body != null) body.Shoot();
             if (hit) dir.DamageJack(shotDamage); else dir.Hud.Bark(npcName, "Missed! Again!", 1.2f);
         }
@@ -218,7 +279,7 @@ namespace LastDraw
 
         private void Say(MissionDirector dir, string line)
         {
-            if (barkCooldown > 0f || dir.Hud == null) return;
+            if (barkCooldown > 0f || dir.Hud == null || Time.time < QuietUntil) return;
             barkCooldown = 4f; dir.Hud.Bark(npcName, line);
         }
 

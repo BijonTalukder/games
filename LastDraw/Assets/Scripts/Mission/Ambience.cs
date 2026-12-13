@@ -1,0 +1,102 @@
+using UnityEngine;
+
+namespace LastDraw
+{
+    /// <summary>
+    /// The sound of the valley, made in code (no audio files): a steady dry wind everywhere, bird calls under the trees,
+    /// and the crackle of the camp fire when Jack is near it.
+    /// </summary>
+    public class Ambience : MonoBehaviour
+    {
+        [SerializeField] private Transform listener, fire;
+        [SerializeField] private float windVolume = 0.16f;
+        private AudioSource wind, crackle; private AudioClip chirp; private float nextBird;
+
+        private static AudioClip Noise(string name, float seconds, float lowpass, float gustHz, int seed)
+        {
+            int rate = 22050, n = (int)(rate * seconds); var d = new float[n]; var rnd = new System.Random(seed); float lp = 0f, lp2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                lp = Mathf.Lerp(lp, (float)(rnd.NextDouble() * 2 - 1), lowpass); lp2 = Mathf.Lerp(lp2, lp, lowpass);
+                float t = i / (float)n, gust = 0.6f + 0.4f * Mathf.Sin(t * Mathf.PI * 2f * gustHz) * Mathf.Sin(t * Mathf.PI * 2f);
+                d[i] = lp2 * gust * 3f;
+            }
+            float peak = 0.0001f; for (int i = 0; i < n; i++) peak = Mathf.Max(peak, Mathf.Abs(d[i]));
+            for (int i = 0; i < n; i++) d[i] *= 0.7f / peak;                 // the filtered noise is very quiet on its own
+            int fade = rate / 4; for (int i = 0; i < fade; i++) { float k = i / (float)fade; d[i] = d[i] * k + d[n - fade + i] * (1f - k); }   // loop without a click
+            var c = AudioClip.Create(name, n - fade, 1, rate, false); var cut = new float[n - fade]; System.Array.Copy(d, cut, n - fade); c.SetData(cut, 0); return c;
+        }
+        private static AudioClip Crackle()
+        {
+            int rate = 22050, n = rate * 3; var d = new float[n]; var rnd = new System.Random(5); float env = 0f, lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                if (rnd.NextDouble() < 0.0012) env = 0.5f + (float)rnd.NextDouble() * 0.5f;
+                env *= 0.996f; lp = Mathf.Lerp(lp, (float)(rnd.NextDouble() * 2 - 1), 0.08f);
+                d[i] = (float)(rnd.NextDouble() * 2 - 1) * env * env * 0.7f + lp * 0.25f;
+            }
+            var c = AudioClip.Create("fire", n, 1, rate, false); c.SetData(d, 0); return c;
+        }
+        private static AudioClip Chirp()
+        {
+            int rate = 22050, n = (int)(rate * 0.5f); var d = new float[n]; float ph = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)rate; int note = (int)(t / 0.16f); float lt = t - note * 0.16f;
+                float f = (note == 1 ? 3400f : 2900f) + 900f * Mathf.Sin(lt * 40f);
+                ph += f / rate; float env = lt < 0.11f ? Mathf.Sin(lt / 0.11f * Mathf.PI) : 0f;
+                d[i] = Mathf.Sin(ph * Mathf.PI * 2f) * env * 0.35f;
+            }
+            var c = AudioClip.Create("bird", n, 1, rate, false); c.SetData(d, 0); return c;
+        }
+
+        private static AudioClip whistle;
+        /// <summary>The two-note whistle from the back of the family photograph: played, far off and thin, at the things Jack remembers.</summary>
+        public static void Whistle(float volume = 0.5f)
+        {
+            if (whistle == null)
+            {
+                int rate = 22050, n = (int)(rate * 1.7f); var d = new float[n]; float ph = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)rate; bool second = t > 0.75f; float lt = second ? t - 0.75f : t; float len = second ? 0.9f : 0.6f;
+                    float f = (second ? 880f : 1175f) * (1f + 0.006f * Mathf.Sin(t * 34f));
+                    ph += f / rate; float env = lt < len ? Mathf.Pow(Mathf.Sin(lt / len * Mathf.PI), 0.6f) : 0f;
+                    d[i] = (Mathf.Sin(ph * Mathf.PI * 2f) * 0.8f + Mathf.Sin(ph * Mathf.PI * 4f) * 0.12f) * env * 0.4f;
+                }
+                whistle = AudioClip.Create("whistle", n, 1, rate, false); whistle.SetData(d, 0);
+            }
+            var cam = Camera.main; if (cam != null) AudioSource.PlayClipAtPoint(whistle, cam.transform.position + cam.transform.forward * 2f, volume);
+            WhistleCount++;
+        }
+        public static int WhistleCount { get; private set; }
+
+        private void Start()
+        {
+            wind = gameObject.AddComponent<AudioSource>(); wind.clip = Noise("wind", 6f, 0.035f, 3f, 11); wind.loop = true; wind.volume = windVolume; wind.spatialBlend = 0f; wind.Play();
+            chirp = Chirp();
+            if (fire != null)
+            {
+                crackle = fire.gameObject.AddComponent<AudioSource>(); crackle.clip = Crackle(); crackle.loop = true; crackle.volume = 0.7f;
+                crackle.spatialBlend = 1f; crackle.rolloffMode = AudioRolloffMode.Linear; crackle.minDistance = 2f; crackle.maxDistance = 22f; crackle.Play();
+            }
+            nextBird = Time.time + 3f;
+        }
+
+        private void Update()
+        {
+            if (listener == null) return;
+            bool forest = WorldLayout.InForest(listener.position);
+            wind.volume = Mathf.MoveTowards(wind.volume, forest ? windVolume * 0.55f : windVolume, Time.deltaTime * 0.1f);
+            if (Time.time > nextBird)
+            {
+                nextBird = Time.time + (forest ? Random.Range(2.5f, 6f) : Random.Range(9f, 20f));
+                if (!MissionNpc.Lethal && listener.position.x < 150f)
+                {
+                    Vector3 at = listener.position + Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * new Vector3(0f, 5f, forest ? 9f : 25f);
+                    AudioSource.PlayClipAtPoint(chirp, at, forest ? 0.6f : 0.35f);
+                }
+            }
+        }
+    }
+}

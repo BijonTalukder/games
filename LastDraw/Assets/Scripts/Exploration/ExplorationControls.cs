@@ -34,6 +34,15 @@ namespace LastDraw
 
         public Vector2? OverrideMove;
         public Vector2 OverrideLook;
+        /// <summary>Tests / keyboard: zoom input in pinch pixels.</summary>
+        public float OverrideZoom;
+        public float ConsumeZoom()
+        {
+            float z = OverrideZoom; OverrideZoom = 0f;
+            if (lookArea != null) z += lookArea.ConsumePinch();
+            if (useKeyboardFallback) z += Input.mouseScrollDelta.y * 60f;
+            return InputGate.IsBlocked ? 0f : z;
+        }
 
         /// <summary>Move input, length 0..1 (x = strafe, y = forward).</summary>
         public Vector2 Move
@@ -41,17 +50,22 @@ namespace LastDraw
             get
             {
                 if (InputGate.IsBlocked) return Vector2.zero;
-                if (OverrideMove.HasValue) return Vector2.ClampMagnitude(OverrideMove.Value, 1f);
-                Vector2 v = joystick != null ? joystick.Value : Vector2.zero;
-                if (useKeyboardFallback)
+                Vector2 v = OverrideMove.HasValue ? OverrideMove.Value : joystick != null ? joystick.Value : Vector2.zero;
+                if (useKeyboardFallback && !OverrideMove.HasValue)
                 {
                     Vector2 k = new Vector2((Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0),
                                             (Input.GetKey(KeyCode.W) ? 1 : 0) - (Input.GetKey(KeyCode.S) ? 1 : 0));
                     if (k.sqrMagnitude > 0f) v = k;
                 }
+                // AUTO RUN: with the stick at rest Jack keeps running; the stick still steers, and pulling it back stops him
+                if (autoRun) { if (v.y < -0.5f) autoRun = false; else if (v.sqrMagnitude < 0.01f) v = new Vector2(0f, 1f); }
                 return Vector2.ClampMagnitude(v, 1f);
             }
         }
+        private bool autoRun;
+        public bool AutoRun => autoRun;
+        public void ToggleAutoRun() => autoRun = !autoRun;
+        public void SetAutoRun(bool on) => autoRun = on;
 
         /// <summary>
         /// One sprint rule for every input: the SPRINT button latches it on (tap again to turn off, or it ends when you stop),

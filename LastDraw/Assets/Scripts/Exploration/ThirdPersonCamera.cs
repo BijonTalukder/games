@@ -22,6 +22,13 @@ namespace LastDraw
         [SerializeField, Min(1f)] private float releaseSharpness = 4f;
         [SerializeField, Min(0f)] private float crouchDrop = 0.45f;
 
+        [SerializeField, Min(0.5f)] private float zoomDistance = 1.7f;       // pinch zoom: camera comes in over the shoulder...
+        [SerializeField, Range(10f, 60f)] private float zoomFov = 24f;          // ...and the lens narrows, so faces, signs and far targets can be read
+        [SerializeField, Min(50f)] private float pinchPixels = 420f;           // finger travel for the full zoom
+        private float zoom, baseFov = -1f; private Camera cam;
+        /// <summary>0 = normal view, 1 = fully zoomed in.</summary>
+        public float Zoom { get => zoom; set => zoom = Mathf.Clamp01(value); }
+
         private float yaw = 0f;
         private float pitch = 14f;
         private float currentDistance;
@@ -33,7 +40,12 @@ namespace LastDraw
         public float Yaw => yaw;
         public float Pitch => pitch;
         public float CurrentDistance => currentDistance;
-        public float DesiredDistance => distance;
+        public float DesiredDistance => Mathf.Lerp(distance + ExtraDistance, zoomDistance + ExtraDistance * 0.4f, zoom);
+        /// <summary>Something the camera must not be pushed in by (the horse under Jack).</summary>
+        public Transform Ignore { get; set; }
+        /// <summary>Added to the follow distance (riding needs a wider view).</summary>
+        public float ExtraDistance { get; set; }
+        private readonly RaycastHit[] hitBuffer = new RaycastHit[16];
 
         public void SetHeading(float yawDegrees, float pitchDegrees)
         {
@@ -45,23 +57,32 @@ namespace LastDraw
             if (target == null) return;
             if (controls != null)
             {
+                zoom = Mathf.Clamp01(zoom + controls.ConsumeZoom() / pinchPixels);
                 Vector2 look = controls.ConsumeLook();
-                yaw += look.x * sensitivity;
-                pitch = Mathf.Clamp(pitch - look.y * sensitivity, minPitch, maxPitch);
+                float sens = sensitivity * Mathf.Lerp(1f, 0.42f, zoom);     // finer aim when zoomed
+                yaw += look.x * sens;
+                pitch = Mathf.Clamp(pitch - look.y * sens, minPitch, maxPitch);
             }
             float drop = 0f;
             var mover = target.GetComponent<PlayerMover>();
             if (mover != null && mover.IsCrouched) drop = crouchDrop;
             Vector3 wantedPivot = target.position + Vector3.up * (pivotOffset.y - drop) + Quaternion.Euler(0f, yaw, 0f) * new Vector3(pivotOffset.x, 0f, pivotOffset.z);
-            if (!initialised) { smoothPivot = wantedPivot; currentDistance = distance; initialised = true; }
+            if (!initialised) { smoothPivot = wantedPivot; currentDistance = DesiredDistance; initialised = true; }
             smoothPivot = Vector3.Lerp(smoothPivot, wantedPivot, 1f - Mathf.Exp(-followSharpness * Time.deltaTime));
 
             Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
             Vector3 back = rot * Vector3.back;
+            if (cam == null) cam = GetComponent<Camera>();
+            if (cam != null) { if (baseFov < 0f) baseFov = cam.fieldOfView; cam.fieldOfView = Mathf.Lerp(baseFov, zoomFov, zoom * zoom * (3f - 2f * zoom)); }
+            float distance = DesiredDistance;
             float allowed = distance;
-            if (Physics.SphereCast(smoothPivot, collisionRadius, back, out RaycastHit hit, distance + collisionRadius, obstacleMask, QueryTriggerInteraction.Ignore))
+            // nearest thing behind the pivot that is neither Jack nor the horse he sits on
+            int hits = Physics.SphereCastNonAlloc(smoothPivot, collisionRadius, back, hitBuffer, distance + collisionRadius, obstacleMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits; i++)
             {
-                if (!hit.collider.transform.IsChildOf(target)) allowed = Mathf.Max(0.35f, hit.distance - collisionRadius * 0.5f);
+                var hit = hitBuffer[i];
+                if (hit.collider.transform.IsChildOf(target) || (Ignore != null && hit.collider.transform.IsChildOf(Ignore)) || target.IsChildOf(hit.collider.transform)) continue;
+                allowed = Mathf.Min(allowed, Mathf.Max(0.35f, hit.distance - collisionRadius * 0.5f));
             }
             float sharp = allowed < currentDistance ? pullInSharpness : releaseSharpness;
             currentDistance = Mathf.Lerp(currentDistance, allowed, 1f - Mathf.Exp(-sharp * Time.deltaTime));

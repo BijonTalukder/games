@@ -243,15 +243,33 @@ namespace LastDraw.Tests
         }
 
         [UnityTest]
-        public IEnumerator InvisibleBoundariesKeepTheMapSmall()
+        public IEnumerator InvisibleBoundariesStopJackAtTheEdgeOfTheValley()
         {
+            // was InvisibleBoundariesKeepTheMapSmall (z < 33). Owner asked on 2026-12-13 for a much bigger Mission 1 map with road and forest,
+            // so the wall moved from the end of the street to the edge of the valley, and the road north out of town is open.
             yield return Load();
+            var cc = mover.GetComponent<CharacterController>();
+            cc.enabled = false; mover.transform.position = new Vector3(9f, 0.02f, 29f); cc.enabled = true;
             tpc.SetHeading(0f, 14f);
             controls.OverrideMove = new Vector2(0f, 1f);
             controls.SetSprint(true);
-            yield return Wait(8f);
+            yield return Wait(3f);
+            Assert.Greater(mover.transform.position.z, 38f, "the road leaves town to the north");
+            controls.OverrideMove = Vector2.zero; yield return null; yield return null;       // let go of the stick: the next push takes the new camera direction
+            cc.enabled = false; mover.transform.position = new Vector3(WorldLayout.Min.x + 5f, 0.02f, 40f); cc.enabled = true;
+            tpc.SetHeading(-90f, 14f); yield return null; yield return null;
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(4f);
             controls.SetSprint(false);
-            Assert.Less(mover.transform.position.z, 33f, "Jack cannot leave the street");
+            Assert.Less(mover.transform.position.x, WorldLayout.Min.x + 2.5f, "he reached the edge");
+            Assert.Greater(mover.transform.position.x, WorldLayout.Min.x - 0.5f, "Jack cannot leave the valley");
+            // found on the phone (2026-12-13): at the edge the camera was pushed into Jack's hat by the invisible wall, and the cliff picture reached inside it
+            tpc.SetHeading(90f, 14f); yield return Wait(0.8f);          // look back into the valley: the camera is now out past the wall
+            Assert.Greater(tpc.CurrentDistance, tpc.DesiredDistance - 0.5f, "the invisible wall does not squeeze the camera");
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                if (r.name == "Rock" && r.bounds.size.y > 12f && r.transform.parent != null && r.transform.parent.name == "Wilderness")
+                    Assert.IsTrue(r.bounds.max.x < WorldLayout.Min.x + 1f || r.bounds.min.x > WorldLayout.Max.x - 1f || r.bounds.min.z > WorldLayout.Max.y - 1f || r.bounds.max.z < WorldLayout.Min.y + 1f,
+                        "a cliff reaches inside the walkable valley at " + r.bounds.center);
         }
 
         // ------------------------------------------------------------------ animation
@@ -593,7 +611,7 @@ namespace LastDraw.Tests
         {
             yield return Load();
             var buttons = Object.FindObjectsByType<ExplorationButton>(FindObjectsSortMode.None);
-            Assert.AreEqual(4, buttons.Length, "SPRINT, JUMP, DUCK and (Mission 01) FIRE");
+            Assert.AreEqual(5, buttons.Length, "SPRINT, JUMP, DUCK, (Mission 01) FIRE and AUTO RUN (owner asked for it on 2026-12-13)");
             ExplorationButton Get(ExplorationButton.Kind k) { foreach (var b in buttons) if (b.ButtonKind == k) return b; return null; }
 
             var p = Pointer(0, Vector2.zero);
@@ -699,6 +717,89 @@ namespace LastDraw.Tests
             yield return null; yield return null;
             Assert.IsNull(Object.FindFirstObjectByType<PlayerMover>());
             Assert.IsNotNull(Object.FindFirstObjectByType<DuelManager>());
+        }
+
+        [UnityTest]
+        public IEnumerator OnlyTheJoystickSteersJackLookingAroundDoesNotBendHisPath()
+        {
+            // owner (2026-12-13): "whichever way the screen looks, Jack is handled with the circle"
+            yield return Load();
+            tpc.SetHeading(0f, 14f); yield return null; yield return null;
+            controls.OverrideMove = new Vector2(0f, 0.9f);
+            yield return Wait(0.8f);
+            Vector3 a = mover.transform.position;
+            tpc.SetHeading(90f, 14f);                     // swing the camera a quarter turn while the stick is held
+            yield return Wait(1.0f);
+            Vector3 d = mover.transform.position - a;
+            Assert.Greater(d.z, 2f, "he keeps going the way the stick was pushed");
+            Assert.Less(Mathf.Abs(d.x), 0.6f, "the camera did not pull him sideways");
+            // a clearly different stick direction is a new decision: it goes where that is on the screen now (camera looks east, stick left = north)
+            controls.OverrideMove = new Vector2(-0.9f, 0f); a = mover.transform.position; yield return Wait(1.0f);
+            d = mover.transform.position - a;
+            Assert.Greater(d.z, 1.5f, "stick left with the camera looking east walks north"); Assert.Less(Mathf.Abs(d.x), 0.8f);
+            controls.OverrideMove = Vector2.zero; yield return Wait(0.5f);
+            controls.OverrideMove = new Vector2(0f, 0.9f);      // a new push reads the camera again
+            a = mover.transform.position; yield return Wait(1.0f);
+            d = mover.transform.position - a;
+            Assert.Greater(d.x, 2f, "pushing the stick again goes where the camera now looks");
+            controls.OverrideMove = Vector2.zero;
+        }
+
+        [UnityTest]
+        public IEnumerator PinchZoomBringsTheCameraInAndNarrowsTheLens()
+        {
+            yield return Load();
+            var cam = Camera.main; yield return Wait(0.5f);
+            float fov0 = cam.fieldOfView, dist0 = tpc.CurrentDistance;
+            Assert.AreEqual(0f, tpc.Zoom);
+            controls.OverrideZoom = 500f;                 // fingers apart
+            yield return Wait(1.2f);
+            Assert.Greater(tpc.Zoom, 0.95f);
+            Assert.Less(cam.fieldOfView, fov0 * 0.6f, "details get bigger");
+            Assert.Less(tpc.CurrentDistance, dist0 - 1f, "and the camera is closer");
+            controls.OverrideZoom = -500f;                // pinch back
+            yield return Wait(1.5f);
+            Assert.AreEqual(0f, tpc.Zoom);
+            Assert.AreEqual(fov0, cam.fieldOfView, 0.5f);
+            Assert.Greater(tpc.CurrentDistance, dist0 - 0.4f);
+        }
+
+        [UnityTest]
+        public IEnumerator WalkingMakesFootstepsAndStandingStillDoesNot()
+        {
+            yield return Load();
+            var steps = mover.GetComponent<Footsteps>(); Assert.IsNotNull(steps);
+            yield return Wait(0.6f);
+            int still = steps.Steps;
+            yield return Wait(0.8f);
+            Assert.AreEqual(still, steps.Steps, "no steps while standing");
+            controls.OverrideMove = new Vector2(0f, 1f);
+            yield return Wait(2.0f);
+            controls.OverrideMove = Vector2.zero;
+            Assert.GreaterOrEqual(steps.Steps - still, 4, "a step per stride while running");
+            Assert.LessOrEqual(steps.Steps - still, 16);
+        }
+
+        [UnityTest]
+        public IEnumerator AutoRunKeepsJackRunningUntilItIsTappedAgainOrTheStickIsPulledBack()
+        {
+            yield return Load();
+            tpc.SetHeading(0f, 14f); yield return null; yield return null;
+            Vector3 a = mover.transform.position;
+            controls.ToggleAutoRun();
+            yield return Wait(1.5f);
+            Assert.IsTrue(controls.AutoRun);
+            Assert.Greater(mover.transform.position.z - a.z, 3f, "runs on his own, the way the camera looked");
+            Assert.Greater(mover.PlanarSpeed, 3f, "at a run");
+            controls.ToggleAutoRun();
+            yield return Wait(0.8f);
+            Assert.Less(mover.PlanarSpeed, 0.3f, "tap again: he stops");
+            controls.ToggleAutoRun(); yield return Wait(0.5f);
+            controls.OverrideMove = new Vector2(0f, -1f); yield return null; yield return null;
+            Assert.IsFalse(controls.AutoRun, "pulling the stick back cancels it");
+            controls.OverrideMove = Vector2.zero;
+            ExplorationButton auto = null; foreach (var b in Object.FindObjectsByType<ExplorationButton>(FindObjectsSortMode.None)) if (b.ButtonKind == ExplorationButton.Kind.AutoRun) auto = b;
+            Assert.IsNotNull(auto, "there is an AUTO RUN button");
         }
     }
 }

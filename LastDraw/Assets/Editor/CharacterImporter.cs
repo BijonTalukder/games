@@ -19,7 +19,12 @@ namespace LastDraw.Editor
         };
 
         /// <summary>The MPFB-built cast (Tools/CharacterBuilder): real eyes and teeth, face blendshapes, cowboy outfit.</summary>
-        public static readonly string[] Cast = { "Jack", "Outlaw", "Outlaw2", "Outlaw3", "Silas" };
+        static readonly string[] AllCast = { "Jack", "Outlaw", "Outlaw2", "Outlaw3", "Silas",
+            // light crowd characters (about 11k triangles, 5-6 materials): townsfolk, then Kane's riders
+            "Eli", "Martha", "Clara", "Amos", "Billy", "Hank", "Gus", "Bram", "Tobias", "Vance", "Rider1", "Rider2", "Rider3", "Rider4" };
+        /// <summary>The cast members whose model is in the project.</summary>
+        public static string[] Cast => System.Array.FindAll(AllCast, HasCast);
+        public static bool HasCast(string name) => System.IO.File.Exists(CastFbx(name));
         public static string CastDir(string name) => "Assets/Art/Characters/Cast/" + name + "/";
         public static string CastFbx(string name) => CastDir(name) + name + ".fbx";
 
@@ -52,6 +57,7 @@ namespace LastDraw.Editor
             ConfigureCharacter(OutlawFbx);
             foreach (var c in Cast) ConfigureCharacter(CastFbx(c), true);
             ConfigureProp(RevolverFbx);
+            ConfigureHorse();
             var sheriffAvatar = LoadAvatar(SheriffFbx);
             ConfigureAnimations(AnimationsFbx, sheriffAvatar, false);
             ConfigureAnimations(DeathFbx, sheriffAvatar, true);
@@ -122,6 +128,35 @@ namespace LastDraw.Editor
             imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
             imp.importAnimation = false;
             imp.SaveAndReimport();
+        }
+
+        public const string HorseFbx = "Assets/Art/Animals/Horse/Horse.fbx";
+        /// <summary>Quaternius horse (CC0): generic rig, every action a clip; the standing and moving ones loop.</summary>
+        static void ConfigureHorse()
+        {
+            var imp = AssetImporter.GetAtPath(HorseFbx) as ModelImporter;
+            if (imp == null) { Debug.LogWarning("[LastDraw] no horse model at " + HorseFbx); return; }
+            imp.globalScale = 1f; imp.importBlendShapes = false; imp.importCameras = false; imp.importLights = false;
+            imp.materialImportMode = ModelImporterMaterialImportMode.None;
+            imp.animationType = ModelImporterAnimationType.Generic; imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            imp.importAnimation = true; imp.animationCompression = ModelImporterAnimationCompression.Optimal;
+            imp.SaveAndReimport();
+            var clips = imp.defaultClipAnimations;
+            foreach (var c in clips)
+            {
+                string n = c.name.Substring(c.name.LastIndexOf('|') + 1); int dot = n.IndexOf('.'); if (dot > 0) n = n.Substring(0, dot);   // "Walk.001"
+                c.name = "H_" + n;
+                bool loop = n == "Idle" || n == "Idle_2" || n == "Walk" || n == "Gallop" || n == "Eating" || n == "Idle_Headlow";
+                c.loopTime = loop; c.loopPose = false;
+            }
+            imp.clipAnimations = clips;
+            imp.SaveAndReimport();
+            Debug.Log("[LastDraw] horse clips: " + string.Join(", ", System.Array.ConvertAll(clips, c => c.name)));
+        }
+        public static AnimationClip HorseClip(string name)
+        {
+            foreach (var a in AssetDatabase.LoadAllAssetsAtPath(HorseFbx)) if (a is AnimationClip c && c.name == name) return c;
+            return null;
         }
 
         static void ConfigureProp(string path)

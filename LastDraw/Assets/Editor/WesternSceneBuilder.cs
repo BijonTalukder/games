@@ -90,7 +90,7 @@ namespace LastDraw.Editor
             Debug.Log("[LastDraw] Western duel scene built: " + ScenePath);
         }
 
-        static Material[] BuildGunMaterials()
+        public static Material[] BuildGunMaterials()
         {
             string d = Art + "Weapons/Revolver/Textures/Revolver_Image_";
             // slot order of the FBX: Set2, Set1, Set3 (see build_revolver.py)

@@ -7,7 +7,7 @@ namespace LastDraw
     /// <summary>Circular on-screen button for exploration: SPRINT (toggle, ends when you stop), JUMP (tap), DUCK (toggle).</summary>
     public class ExplorationButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
     {
-        public enum Kind { Sprint, Jump, Duck, Fire }
+        public enum Kind { Sprint, Jump, Duck, Fire, AutoRun }
 
         [SerializeField] private Kind kind;
         [SerializeField] private ExplorationControls controls;
@@ -29,6 +29,7 @@ namespace LastDraw
                 case Kind.Jump: controls.QueueJump(); break;
                 case Kind.Duck: controls.ToggleDuck(); break;
                 case Kind.Fire: controls.QueueFire(); break;
+                case Kind.AutoRun: controls.ToggleAutoRun(); break;
             }
         }
 
@@ -43,7 +44,7 @@ namespace LastDraw
         private void Update()
         {
             if (tintTarget == null || controls == null) return;
-            bool on = kind == Kind.Duck ? controls.DuckHeld : kind == Kind.Sprint ? controls.Sprint : pointerId != int.MinValue;
+            bool on = kind == Kind.Duck ? controls.DuckHeld : kind == Kind.Sprint ? controls.Sprint : kind == Kind.AutoRun ? controls.AutoRun : pointerId != int.MinValue;
             tintTarget.color = on ? activeTint : idleTint;
         }
     }
