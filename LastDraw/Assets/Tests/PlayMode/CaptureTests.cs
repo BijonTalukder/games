@@ -274,5 +274,36 @@ namespace LastDraw.Tests
             cam.transform.SetPositionAndRotation(WorldLayout.House + new Vector3(30f, 30f, -30f), Quaternion.LookRotation(new Vector3(-30f, -30f, 30f))); yield return null; yield return Snap(dir, "92_clearing_above");
             cam.farClipPlane = far; tpc.enabled = true;
         }
+
+        /// <summary>Close views of how Jack holds the revolver: from the side, behind, front and above, aimed level and up.</summary>
+        [UnityTest]
+        public IEnumerator CaptureGunHold()
+        {
+            string dir = System.Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) { Assert.Ignore("CAPTURE_DIR not set"); yield break; }
+            dir = Path.Combine(dir, "gun"); Directory.CreateDirectory(dir);
+            MissionState.Reset(); SceneManager.LoadScene("ExplorationScene"); yield return null; yield return null; InputGate.Clear();
+            var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>(); var md = Object.FindFirstObjectByType<MissionDirector>(); var gun = Object.FindFirstObjectByType<JackGun>();
+            var body = Object.FindFirstObjectByType<LocomotionAnimator>(); var jack = md.Player;
+            IEnumerator Wait(float sec) { float e = Time.realtimeSinceStartup + sec; while (Time.realtimeSinceStartup < e) yield return null; }
+            md.TeleportPlayer(new Vector3(60f, 0.02f, 20f), 90f); tpc.SetHeading(90f, 6f); tpc.Zoom = 1f; yield return Wait(1.4f);
+            var cam = Camera.main; Vector3 aimDir = cam.transform.forward; tpc.enabled = false; cam.fieldOfView = 38f;
+            body = jack.GetComponent<LocomotionAnimator>();
+            Vector3 aimFlat = Vector3.ProjectOnPlane(aimDir, Vector3.up).normalized, sideV = Vector3.Cross(Vector3.up, aimFlat).normalized;   // sideV points to Jack's right
+            Vector3 c = body.Gun != null ? body.Gun.position : jack.position + Vector3.up * 1.5f; Vector3 chest = jack.position + Vector3.up * 1.45f + aimFlat * 0.3f;
+            Debug.Log("[GUN] jack aimWeight " + body.AimWeight.ToString("F2") + " inHand " + body.GunInHand + " gun " + c + " aim " + aimDir);
+            (string, Vector3, Vector3)[] views = {
+                ("a_side_right", chest + sideV * 2.0f, chest), ("b_behind_close", chest - aimFlat * 1.6f + Vector3.up * 0.15f, chest + aimFlat * 1.0f), ("c_front_left", chest + aimFlat * 2.1f - sideV * 0.9f, chest),
+                ("d_side_left", chest - sideV * 2.0f, chest), ("e_front_right", chest + aimFlat * 2.0f + sideV * 0.9f, chest), ("f_over_shoulder", chest - aimFlat * 0.75f + sideV * 0.5f + Vector3.up * 0.28f, chest + aimFlat * 3f) };
+            foreach (var (name, pos, look) in views)
+            {
+                cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos)); yield return null; yield return null;
+                var rt = new RenderTexture(1280, 720, 24); cam.targetTexture = rt; cam.Render(); cam.targetTexture = null; RenderTexture.active = rt;
+                var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply();
+                File.WriteAllBytes(Path.Combine(dir, name + ".png"), tex.EncodeToPNG()); RenderTexture.active = null; Object.Destroy(rt); Object.Destroy(tex);
+                
+            }
+            tpc.enabled = true;
+        }
     }
 }

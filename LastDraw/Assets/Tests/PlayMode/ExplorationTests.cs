@@ -22,7 +22,8 @@ namespace LastDraw.Tests
 
         private IEnumerator Load()
         {
-            Time.captureFramerate = 0;
+            Time.captureFramerate = 0; Time.timeScale = 1f; Time.fixedDeltaTime = 0.02f;     // nothing from an earlier test (a duel kill-cam) may slow this one down
+            MissionState.Reset(); MissionNpc.ClearAlert(); MissionNpc.QuietUntil = 0f; InputGate.Clear(); Haptics.Enabled = true;      // and no mission state from another test: each starts from a fresh game
             SceneManager.LoadScene("ExplorationScene");
             yield return null;
             yield return null;
@@ -825,6 +826,11 @@ namespace LastDraw.Tests
             {
                 float turn = Quaternion.Angle(lastRot, cam.transform.rotation); Vector3 off = cam.transform.position - mover.transform.position;
                 float move = (off - lastOff).magnitude, fov = Mathf.Abs(cam.fieldOfView - lastFov);
+                if (move > 0.4f)
+                {
+                    string near = ""; foreach (var cl in Physics.OverlapSphere(cam.transform.position, 0.9f, ~0, QueryTriggerInteraction.Ignore)) near += cl.name + "(" + cl.transform.root.name + ") ";
+                    Debug.Log("[LURCH] " + label + " speed " + mover.PlanarSpeed.ToString("F1") + " blocked " + InputGate.IsBlocked + " dialog " + (MissionDirector.Instance != null && MissionDirector.Instance.Hud.DialogueOpen) + " stage " + MissionState.Stage + " flags " + MissionState.Flags.Count + " reloading " + Object.FindFirstObjectByType<JackGun>().Reloading + " ts " + Time.timeScale + " dist " + tpc.CurrentDistance.ToString("F2") + "/" + tpc.DesiredDistance.ToString("F2") + " zoom " + tpc.Zoom.ToString("F2") + " kick " + tpc.KickNow.ToString("F2") + " shift " + move.ToString("F2") + " cam " + cam.transform.position + " jack " + mover.transform.position + " near: " + near);
+                }
                 if (turn > worstTurn) { worstTurn = turn; where = label; }
                 if (move > worstMove) { worstMove = move; where = label; }
                 worstFov = Mathf.Max(worstFov, fov);

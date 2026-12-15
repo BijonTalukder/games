@@ -539,7 +539,8 @@ namespace LastDraw.Tests
             Assert.IsTrue(body.GunInHand, "Revolver is in the hand while aiming");
             Assert.Less(Vector3.Distance(body.Gun.position, hand.position), 0.2f);
             Vector3 arm = (hand.position - shoulder.position).normalized;
-            Assert.Greater(Vector3.Dot(arm, jack.forward), 0.95f, "Gun arm points where Jack faces (standing)");
+            // two-handed hold (owner, 2026-12-15): the elbows are bent, so shoulder-to-hand is no longer the barrel line; the barrel is checked below
+            Assert.Greater(Vector3.Dot(arm, jack.forward), 0.78f, "Gun arm points where Jack faces (standing)");
             Assert.Greater(Vector3.Dot(body.Gun.forward, jack.forward), 0.98f, "Barrel points ahead");
             yield return Wait(1.6f);
             Assert.IsFalse(body.GunInHand, "Back in the holster");
@@ -550,7 +551,8 @@ namespace LastDraw.Tests
             Assert.Greater(run, 0.5f, "Legs keep running while he shoots");
             Assert.Greater(jack.GetComponent<PlayerMover>().PlanarSpeed, 3f);
             arm = (hand.position - shoulder.position).normalized;
-            Assert.Greater(Vector3.Dot(arm, jack.forward), 0.95f, "Gun arm points where Jack faces (running)");
+            Assert.Greater(Vector3.Dot(arm, jack.forward), 0.78f, "Gun arm points where Jack faces (running)");
+            Assert.Greater(Vector3.Dot(body.Gun.forward, jack.forward), 0.95f, "and the barrel points ahead while running");
             controls.OverrideMove = Vector2.zero;
         }
 
@@ -1143,6 +1145,7 @@ namespace LastDraw.Tests
             Assert.IsTrue(gun.TryFire()); Assert.IsTrue(gun.LastHeadshot); Assert.IsTrue(a.IsDead);
             Assert.IsTrue(gun.SlowMotion); Assert.Less(Time.timeScale, 0.5f, "slow motion on the killing head shot");
             Assert.AreEqual(2, cross.HitMarks);
+            Assert.GreaterOrEqual(Haptics.Pulses, 4, "the phone buzzes: a shot, then a hit, a shot, a head shot"); Assert.AreEqual(70, Haptics.LastMs, "the longest buzz is for the head shot");
             yield return Wait(0.8f);
             Assert.IsFalse(gun.SlowMotion); Assert.AreEqual(1f, Time.timeScale, "and back to full speed");
         }
@@ -1431,6 +1434,41 @@ namespace LastDraw.Tests
             MissionNpc.SetLethal(jack.position);
             yield return Wait(2.5f);
             Assert.IsFalse(amb.MusicPlaying, "nobody plays while men are shooting");
+        }
+
+        [UnityTest]
+        public IEnumerator JackHoldsTheRevolverWithBothHandsOnTheLineOfSightAndTheBulletReallyFlies()
+        {
+            // owner (2026-12-15): holding the gun does not feel real, and neither does the bullet
+            yield return LoadFight();
+            var body = jack.GetComponent<LocomotionAnimator>(); var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>(); var anim = jack.GetComponentInChildren<Animator>();
+            foreach (var o in dir.AllOutlaws) o.AccuracyOverride = 0f;
+            dir.TeleportPlayer(new Vector3(60f, 0.02f, 20f), 90f); tpc.SetHeading(90f, 4f); tpc.Zoom = 1f; yield return Wait(1.4f);
+            Assert.Greater(body.AimWeight, 0.95f); Assert.IsTrue(body.GunInHand);
+            var head = anim.GetBoneTransform(HumanBodyBones.Head); var handR = anim.GetBoneTransform(HumanBodyBones.RightHand); var handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+            var foreR = anim.GetBoneTransform(HumanBodyBones.RightLowerArm); var shoulderR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Vector3 aim = Camera.main.transform.forward;
+            Vector3 rel = handR.position - head.position;
+            var chestB = anim.GetBoneTransform(HumanBodyBones.Chest); var spineB = anim.GetBoneTransform(HumanBodyBones.Spine);
+            Debug.Log("[HOLD] body yaw vs aim " + Vector3.SignedAngle(Vector3.ProjectOnPlane(jack.forward, Vector3.up), Vector3.ProjectOnPlane(aim, Vector3.up), Vector3.up).ToString("F1")
+                + " | chest fwd vs aim " + Vector3.Angle(Vector3.ProjectOnPlane(chestB.forward, Vector3.up), Vector3.ProjectOnPlane(aim, Vector3.up)).ToString("F1")
+                + " | handR rel head (fwd,right,up) " + Vector3.Dot(rel, aim).ToString("F2") + "," + Vector3.Dot(rel, Vector3.Cross(Vector3.up, aim).normalized).ToString("F2") + "," + rel.y.ToString("F2")
+                + " | handL-handR " + Vector3.Distance(handL.position, handR.position).ToString("F2") + " | elbowR rel shoulder up " + (foreR.position.y - shoulderR.position.y).ToString("F2"));
+            Assert.That(Vector3.Dot(rel, aim), Is.InRange(0.25f, 0.6f), "the gun is held out in front of the face, not at arm's length by the hip");
+            Assert.Less(Mathf.Abs(Vector3.Dot(rel, Vector3.up)), 0.28f, "at eye height: he aims along it");
+            Assert.Less(Vector3.Distance(handL.position, handR.position), 0.28f, "the left hand is on the right hand: two hands on the gun");
+            float armLen = Vector3.Distance(shoulderR.position, foreR.position) + Vector3.Distance(foreR.position, handR.position);
+            Assert.Less(Vector3.Distance(shoulderR.position, handR.position), armLen * 0.92f, "the elbow is bent, not locked straight");
+            Assert.Less(Vector3.Angle(body.Gun.forward, aim), 5f, "and the barrel points at the crosshair");
+            // the bullet flies: after the trigger it is still in the air for a few frames, and it does not arrive at once
+            Assert.AreEqual(0, JackGun.BulletsInFlight);
+            Assert.IsTrue(gun.TryFire()); yield return null;
+            Assert.AreEqual(1, JackGun.BulletsInFlight, "a bullet in flight, not a line drawn instantly");
+            GameObject tr = GameObject.Find("Tracer"); Assert.IsNotNull(tr);
+            yield return Wait(0.3f);
+            Assert.AreEqual(0, JackGun.BulletsInFlight, "it lands");
+            Assert.IsNotNull(GameObject.Find("Tracer"), "and a thread of smoke hangs where it went");
+            yield return Wait(1.2f); Assert.IsNull(GameObject.Find("Tracer"), "then thins away");
         }
     }
 }

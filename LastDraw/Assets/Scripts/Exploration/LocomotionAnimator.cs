@@ -29,7 +29,7 @@ namespace LastDraw
         [SerializeField, Min(0.1f)] private float aimHold = 1.6f;              // seconds the gun arm stays up after a shot
         [SerializeField] private Transform gun, holsterSocket, handSocket;     // optional revolver: holstered until the arm comes up
 
-        private Transform armR, armL, handR;
+        private Transform armR, armL, handR, foreR, foreL, handL, headBone, midR, midL;
         /// <summary>Where the gun points while aiming (world direction); null = straight ahead.</summary>
         public Vector3? AimDirection { get; set; }
         public bool GunInHand { get; private set; }
@@ -76,7 +76,10 @@ namespace LastDraw
             if (animator.isHuman)
             {
                 armR = animator.GetBoneTransform(HumanBodyBones.RightUpperArm); armL = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-                handR = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                handR = animator.GetBoneTransform(HumanBodyBones.RightHand); handL = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                foreR = animator.GetBoneTransform(HumanBodyBones.RightLowerArm); foreL = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                headBone = animator.GetBoneTransform(HumanBodyBones.Head);
+                midR = animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal); midL = animator.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
             }
         }
 
@@ -114,6 +117,20 @@ namespace LastDraw
             }
         }
 
+        /// <summary>Puts the wrist at the target by turning the upper arm and the forearm (the elbow bends towards the pole direction). Works on any rig.</summary>
+        private static void TwoBone(Transform upper, Transform lower, Transform end, Vector3 target, Vector3 pole)
+        {
+            Vector3 a = upper.position, b = lower.position, c = end.position;
+            float l1 = Vector3.Distance(a, b), l2 = Vector3.Distance(b, c); if (l1 < 1e-3f || l2 < 1e-3f) return;
+            Vector3 to = target - a; float d = Mathf.Clamp(to.magnitude, Mathf.Abs(l1 - l2) + 0.01f, l1 + l2 - 0.005f); Vector3 dir = to.normalized;
+            float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f), sinA = Mathf.Sqrt(1f - cosA * cosA);
+            Vector3 perp = Vector3.ProjectOnPlane(pole, dir); perp = perp.sqrMagnitude < 1e-6f ? Vector3.Cross(dir, Vector3.up) : perp.normalized;
+            Vector3 elbow = a + dir * (cosA * l1) + perp * (sinA * l1);
+            upper.rotation = Quaternion.FromToRotation(b - a, elbow - a) * upper.rotation;
+            b = lower.position; c = end.position;
+            lower.rotation = Quaternion.FromToRotation(c - b, (a + dir * d) - b) * lower.rotation;
+        }
+
         // After the Animator: the aim clip is played on the arms only, so where the hands end up depends on the body under them.
         // Swing both upper arms by the same small rotation so the gun hand lies on the aim line, then seat the revolver.
         private void LateUpdate()
@@ -139,13 +156,30 @@ namespace LastDraw
             // an arm cannot point behind its own back: keep the aim inside 70 degrees of where the chest faces (the body is turning to follow)
             Vector3 fwd = transform.forward; float yawOff = Vector3.SignedAngle(fwd, Vector3.ProjectOnPlane(want, Vector3.up), Vector3.up);
             if (Mathf.Abs(yawOff) > 70f) { float pitch = Mathf.Asin(Mathf.Clamp(want.y, -1f, 1f)); Vector3 flat = Quaternion.AngleAxis(Mathf.Sign(yawOff) * 70f, Vector3.up) * fwd; want = (flat * Mathf.Cos(pitch) + Vector3.up * Mathf.Sin(pitch)).normalized; }
-            Vector3 have = (handR.position - armR.position).normalized;
-            Quaternion fix = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(have, want), aimWeight);
-            // recoil: the muzzle climbs and the arm is thrown up and back, then comes down onto the target again
             float k = recoil * recoil;
-            fix = Quaternion.AngleAxis(-16f * k, transform.right) * fix;
-            armR.rotation = fix * armR.rotation;
-            if (armL != null) armL.rotation = fix * armL.rotation;
+            if (foreR != null && foreL != null && handL != null && armL != null && headBone != null)
+            {
+                // A real two-handed hold: the revolver rides just right of the face on the line of sight, arms bent with the elbows down,
+                // the left hand cupping the right from below. (Before: one straight arm held out like a stick, the other hanging.)
+                Vector3 side = Vector3.Cross(Vector3.up, want).normalized; if (side.sqrMagnitude < 1e-4f) side = transform.right;
+                Vector3 eye = headBone.position - Vector3.up * 0.03f, back = want * (0.075f * k) + Vector3.up * (0.035f * k);       // recoil pushes the hands back and up
+                Vector3 grip = eye + want * 0.37f + side * 0.07f - Vector3.up * 0.075f - back;       // close enough that the elbows must bend (at 0.5 m the arms were locked straight)
+                Vector3 wristR = grip - want * 0.07f, wristL = grip - Vector3.up * 0.055f - side * 0.06f - want * 0.045f;
+                float w = Mathf.SmoothStep(0f, 1f, aimWeight);
+                TwoBone(armR, foreR, handR, Vector3.Lerp(handR.position, wristR, w), (-Vector3.up * 0.8f + side * 0.55f).normalized);
+                TwoBone(armL, foreL, handL, Vector3.Lerp(handL.position, wristL, w), (-Vector3.up * 0.8f - side * 0.55f).normalized);
+                // fingers along the barrel
+                if (midR != null) handR.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(midR.position - handR.position, want), w) * handR.rotation;
+                if (midL != null) handL.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(midL.position - handL.position, want), w) * handL.rotation;
+            }
+            else
+            {
+                Vector3 have = (handR.position - armR.position).normalized;
+                Quaternion fix = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(have, want), aimWeight);
+                fix = Quaternion.AngleAxis(-16f * k, transform.right) * fix;
+                armR.rotation = fix * armR.rotation;
+                if (armL != null) armL.rotation = fix * armL.rotation;
+            }
             if (GunInHand && gun != null && drawT >= 1f) gun.rotation = Quaternion.AngleAxis(-22f * k, transform.right) * Quaternion.LookRotation(want, Vector3.up);
         }
     }

@@ -640,7 +640,7 @@ namespace LastDraw
         public void DamageJack(float amount)
         {
             if (JackDead || Busy) return;
-            lastHurt = Time.time; FaceCam.Flash(1.8f);
+            lastHurt = Time.time; FaceCam.Flash(1.8f); Haptics.Pulse(Mathf.RoundToInt(Mathf.Lerp(40f, 90f, amount / 20f)), 230);
             JackHealth = Mathf.Max(0f, JackHealth - amount);
             hud.SetHealth(JackHealth / MaxHealth); hud.Flash();
             if (player != null) { var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Fear, 0.9f); }
