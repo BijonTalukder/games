@@ -35,7 +35,7 @@ namespace LastDraw
         private MissionInteractable[] worldItems = new MissionInteractable[0];
         private float campTimer, eavesdrop, cullTimer; private bool campWarned, eavesdropping;
         public bool Eavesdropping => eavesdropping;
-        private float quietFor;
+        private float quietFor, lastHurt = -99f;
         public bool Busy { get; private set; }
         /// <summary>Jack is inside the house (a small room built far from the street).</summary>
         public bool InInterior => player != null && player.position.x > 150f;
@@ -47,6 +47,59 @@ namespace LastDraw
         private PlayerMover mover;
         private ProceduralLocomotion loco;
         public float PlayerSpeed => horse != null ? horse.Speed : mover != null ? mover.PlanarSpeed : 0f;
+
+        // ------------------------------------------------------------------ stealth: bushes to lie in, stones to throw
+        private Vector3[] bushes = new Vector3[0]; private float hideCheck, nextThrow; private ExplorationControls controlsRef;
+        /// <summary>Crouched inside a bush: nobody sees him unless they step on him.</summary>
+        public bool PlayerHidden { get; private set; }
+        public Vector3 LastStoneLanding { get; private set; }
+        public int StonesThrown { get; private set; }
+
+        private void Stealth()
+        {
+            hideCheck -= Time.deltaTime;
+            if (hideCheck <= 0f)
+            {
+                hideCheck = 0.2f; bool hidden = false;
+                if (PlayerCrouched && horse == null)
+                {
+                    Vector3 p = player.position;
+                    for (int i = 0; i < bushes.Length; i++) { float dx = bushes[i].x - p.x, dz = bushes[i].z - p.z; if (dx * dx + dz * dz < 1.3f * 1.3f) { hidden = true; break; } }
+                }
+                if (hidden != PlayerHidden) { PlayerHidden = hidden; hud.SetHidden(hidden); }
+            }
+            if (controlsRef == null) controlsRef = FindFirstObjectByType<ExplorationControls>();
+            if (controlsRef != null && controlsRef.ConsumeThrow() && Time.time >= nextThrow && horse == null)
+            {
+                var cam = Camera.main; Vector3 fwd = cam != null ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : player.forward;
+                StartCoroutine(StoneFlight(player.position + Vector3.up * 1.5f + fwd * 0.4f, (fwd + Vector3.up * 0.42f).normalized * 13f));
+            }
+        }
+        /// <summary>Throws a stone so that it lands here (tests, and anything scripted).</summary>
+        public void ThrowStoneAt(Vector3 landing) { StoneLanded(landing); }
+
+        private IEnumerator StoneFlight(Vector3 pos, Vector3 vel)
+        {
+            nextThrow = Time.time + 1.4f; StonesThrown++;
+            var stone = GameObject.CreatePrimitive(PrimitiveType.Sphere); DestroyImmediate(stone.GetComponent<Collider>()); stone.name = "ThrownStone"; stone.transform.localScale = Vector3.one * 0.12f;
+            float t = 0f;
+            while (t < 3f)
+            {
+                float dt = Time.deltaTime; t += dt; Vector3 next = pos + vel * dt; vel += Vector3.down * 14f * dt;
+                if (Physics.Linecast(pos, next, out var hit, ~(1 << 2), QueryTriggerInteraction.Ignore) && !hit.transform.IsChildOf(player)) { pos = hit.point; break; }
+                pos = next; stone.transform.position = pos;
+                if (pos.y < -1f) break;
+                yield return null;
+            }
+            Destroy(stone); StoneLanded(pos);
+        }
+        private void StoneLanded(Vector3 at)
+        {
+            LastStoneLanding = at;
+            var gun = player.GetComponent<JackGun>(); if (gun != null) gun.Knock(at);
+            if (Vector3.Distance(at, player.position) < 3f) return;             // dropped at his own feet: that only tells them where he is
+            foreach (var o in AllOutlaws) if (Vector3.Distance(o.transform.position, at) < 15f) o.Distract(at);
+        }
 
         // ------------------------------------------------------------------ riding
         private Horse horse;
@@ -112,6 +165,9 @@ namespace LastDraw
             foreach (var w in FindObjectsByType<MissionInteractable>(FindObjectsSortMode.None)) if (w.transform.position.x < 150f) { w.Done = w.flag.Length > 0 && MissionState.Has(w.flag); found.Add(w); }
             worldItems = found.ToArray();
             ApplyStage();
+            hud.SetWanted(MissionJobs.Stars);
+            var bl = new List<Vector3>(); foreach (var t in FindObjectsByType<MeshFilter>(FindObjectsSortMode.None)) if (t.name == "Bush") bl.Add(t.transform.position);
+            bushes = bl.ToArray();
         }
 
         private void OnDestroy() { if (Instance == this) Instance = null; }
@@ -148,6 +204,7 @@ namespace LastDraw
             foreach (var i in worldItems)
             {
                 if (i == null || i.Done) continue;
+                if (i.requires.Length > 0 && !MissionState.Has(i.requires)) continue;
                 Vector3 d = i.transform.position - player.position; d.y = 0f;
                 if (d.magnitude < i.range && d.magnitude < bd) { bd = d.magnitude; best = i; }
             }
@@ -173,9 +230,11 @@ namespace LastDraw
                 if (quietFor > 8f) { quietFor = 0f; MissionNpc.ClearAlert(); hud.Bark("", "The echo dies. The valley goes quiet again.", 3f); }
             }
             else quietFor = 0f;
+            // out of the fight for a while, he gets his breath back
+            if (!JackDead && JackHealth < MaxHealth && Time.time - lastHurt > 6f && !MissionNpc.Lethal) { JackHealth = Mathf.Min(MaxHealth, JackHealth + 5f * Time.deltaTime); hud.SetHealth(JackHealth / MaxHealth); }
             if (Busy || hud.DialogueOpen) return;
             if (InInterior) { UpdateInterior(); return; }
-            Places(); Camp(); StreetLife();
+            Places(); Camp(); StreetLife(); Stealth();
             if (horse != null)
             {
                 // in the saddle the only thing to do with the hands is get down (and only once the horse has slowed)
@@ -228,7 +287,7 @@ namespace LastDraw
                 {
                     // no cutscene: Jack simply sees it, and the game gives the moment a breath
                     MissionState.SetFlag("saw_house_m01"); MissionState.SaveCheckpoint(player.position, player.eulerAngles.y);
-                    hud.Glow(); Ambience.Whistle(0.55f); hud.SetObjective("The Miller place. Go to the door");
+                    hud.Glow(); Ambience.Whistle(0.55f); FaceCam.Flash(7f); hud.SetObjective("The Miller place. Go to the door");
                     hud.Bark("", "First the roof, grey through the pines. Then the porch Pa built, one step still missing. Twelve years. It is still standing.", 8f);
                     MissionNpc.QuietUntil = Time.time + 8f;
                     var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Sad, 6f);
@@ -368,10 +427,15 @@ namespace LastDraw
         {
             if (who == null || Busy) return;
             if (who.Scared) { hud.Say(who.displayName, who.scaredLine); return; }
+            if (MissionJobs.Shunned(who)) { hud.Say(who.displayName, "They say you have been shooting men in the street. I have people to think of. Don't stand near me."); return; }
+            if (MissionState.Has("met_" + who.id)) MissionState.SetFlag("met_" + who.id + "_once");       // a second conversation: he knows Jack a little now
             MissionState.SetFlag("met_" + who.id);
             if (who.options == null || who.options.Length == 0) { hud.Say(who.displayName, who.greeting); return; }
-            hud.Ask(who.displayName, who.greeting, who.options, i =>
+            var jobs = MissionJobs.Instance; string offer = jobs != null ? jobs.Offer(who) : null;
+            var options = (string[])who.options.Clone(); if (offer != null && options.Length >= 3) options[2] = offer;
+            hud.Ask(who.displayName, who.greeting, options, i =>
             {
+                if (offer != null && i == 2) { hud.Say(who.displayName, jobs.Take(who)); return; }
                 string clue = null;
                 if (i < who.flags.Length) foreach (var f in who.flags[i].Split(';')) if (f.Length > 0) { if (f.StartsWith("clue_")) clue = f; else MissionState.SetFlag(f); }
                 hud.Say(who.displayName, Reply(who, i), () => { if (clue != null) FoundClue(clue, ClueNote(clue)); });
@@ -397,6 +461,7 @@ namespace LastDraw
             {
                 case "clue_josiah": return "North, past the broken windmill, where the road gives out. Look for the tree the fire took.";
                 case "clue_hunter": return "A man goes up behind the rock ridge, north-west of the old well.";
+                case "clue_clara": return "A cut in the rocks, east side, past the old well.";
                 case "clue_graves": return "A footpath runs on north-west from the graves, towards the rocks.";
                 default: return "You know a little more about where the house is.";
             }
@@ -413,7 +478,7 @@ namespace LastDraw
                     else if (i == 1) hud.Say(npc.npcName, "Then pass. And keep your hand off that iron.");
                     else
                     {
-                        MissionState.SetFlag("threatened_outlaw_m01");
+                        MissionState.SetFlag("threatened_outlaw_m01"); MissionJobs.Notice(10f);
                         hud.Say(npc.npcName, "Big mistake. Boys, grab him, and take him alive!", () => { npc.RaiseAlert(); hud.Bark("", "Run! Break line of sight, or lose them in the alleys.", 4f); });
                     }
                 });
@@ -494,9 +559,11 @@ namespace LastDraw
             it.Done = true;
             bool clue = it.flag.StartsWith("clue_");
             if (!clue && it.flag.Length > 0) MissionState.SetFlag(it.flag);
-            if (it.memory) { hud.Glow(); Ambience.Whistle(0.3f); var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Sad, 4f); }
+            if (it.memory) { hud.Glow(); Ambience.Whistle(0.3f); FaceCam.Flash(5f); var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Sad, 4f); }
             string text = it.line;
             if (it.id == "wagon" && !MissionState.Has("lied_to_m01")) text = text.Replace(" Nothing here about any house: whoever sent you east wanted you out of the way.", " Nothing here about any house.");
+            if (it.keepsake && MissionJobs.Instance != null) MissionJobs.Instance.FoundKeepsake();
+            if (it.flag == "jobdone_martha") { MissionJobs.Notice(-15f); hud.Bark("", "Done (" + MissionJobs.JobsDone + "/4): the widow's letter is with Ruth.", 5f); }
             hud.Say(it.memory ? "Jack remembers" : "", text, () => { if (clue) FoundClue(it.flag, ClueNote(it.flag)); else if (InInterior) CheckHouseDone(); });
         }
 
@@ -556,11 +623,12 @@ namespace LastDraw
             return best;
         }
 
-        public void OnJackFired() { MissionState.SetFlag("fired_in_town_m01"); }
+        public void OnJackFired() { MissionState.SetFlag("fired_in_town_m01"); if (WorldLayout.InTown(player.position)) MissionJobs.Notice(12f); }
 
         public void OnOutlawKilled(MissionNpc n)
         {
             hud.Bark("", "One of Kane's men is down.", 2.5f);
+            MissionJobs.Notice(WorldLayout.InTown(n.transform.position) ? 25f : 10f);
             foreach (var o in outlaws) if (o != null && !o.IsDead) return;
             foreach (var o in ExtraOutlaws) if (!o.IsDead && (o.State == Awareness.Pursuing || o.State == Awareness.Shooting)) return;   // the fight is not over yet
             if (MissionState.Has("cleared_gang_m01")) return;
@@ -572,6 +640,7 @@ namespace LastDraw
         public void DamageJack(float amount)
         {
             if (JackDead || Busy) return;
+            lastHurt = Time.time; FaceCam.Flash(1.8f);
             JackHealth = Mathf.Max(0f, JackHealth - amount);
             hud.SetHealth(JackHealth / MaxHealth); hud.Flash();
             if (player != null) { var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Fear, 0.9f); }

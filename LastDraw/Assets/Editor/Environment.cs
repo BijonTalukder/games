@@ -287,6 +287,7 @@ namespace LastDraw.Editor
                 var r = GameObject.CreatePrimitive(PrimitiveType.Sphere); r.name = "Rock"; r.transform.SetParent(root, false);
                 r.transform.position = new Vector3(Mathf.Cos(a) * d, 0.3f, Mathf.Sin(a) * d);
                 if (WorldLayout.RoadDistance(r.transform.position) < 6f) r.transform.position += new Vector3(9f, 0f, 0f);
+                r.transform.position += Vector3.up * WorldLayout.HillHeight(r.transform.position);
                 r.transform.localScale = new Vector3(1.5f + (float)rng.NextDouble() * 3f, 0.8f + (float)rng.NextDouble() * 1.6f, 1.5f + (float)rng.NextDouble() * 3f);
                 r.GetComponent<Renderer>().sharedMaterial = rock; Object.DestroyImmediate(r.GetComponent<Collider>());
             }
@@ -295,6 +296,7 @@ namespace LastDraw.Editor
                 float a = (float)rng.NextDouble() * 6.28f, d = 20f + (float)rng.NextDouble() * 30f;
                 var c = new GameObject("Cactus").transform; c.SetParent(root, false); c.position = new Vector3(Mathf.Cos(a) * d, 0, Mathf.Sin(a) * d);
                 if (WorldLayout.RoadDistance(c.position) < 5f) c.position += new Vector3(8f, 0f, 0f);
+                c.position += Vector3.up * WorldLayout.HillHeight(c.position);
                 var trunk = GameObject.CreatePrimitive(PrimitiveType.Capsule); trunk.transform.SetParent(c, false); trunk.transform.localPosition = new Vector3(0, 1.4f, 0); trunk.transform.localScale = new Vector3(0.45f, 1.4f, 0.45f);
                 var arm = GameObject.CreatePrimitive(PrimitiveType.Capsule); arm.transform.SetParent(c, false); arm.transform.localPosition = new Vector3(0.5f, 1.7f, 0); arm.transform.localScale = new Vector3(0.28f, 0.6f, 0.28f);
                 foreach (var g in new[] { trunk, arm }) { g.GetComponent<Renderer>().sharedMaterial = cactus; Object.DestroyImmediate(g.GetComponent<Collider>()); }

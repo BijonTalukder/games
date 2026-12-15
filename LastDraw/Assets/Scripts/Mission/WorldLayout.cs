@@ -44,11 +44,32 @@ namespace LastDraw
         };
 
         /// <summary>Places Jack marks on his map once he has been there (story flag, position, is it the house).</summary>
+        /// <summary>Hills that can be walked (or ridden) up: centre, radius and height in metres. Smooth domes, never steeper than about 27 degrees.</summary>
+        public static readonly (Vector3 centre, float radius, float height)[] Hills =
+        {
+            (new Vector3(-52f, 0f, 36f), 22f, 8f),      // Lookout Hill, west of town: the whole valley can be read from the top
+            (new Vector3(52f, 0f, 36f), 20f, 5.5f),
+            (new Vector3(44f, 0f, 100f), 22f, 6f),
+            (new Vector3(-30f, 0f, 96f), 20f, 5f),
+        };
+        public static Vector3 Lookout => Hills[0].centre + Vector3.up * Hills[0].height;
+        /// <summary>Height of the ground above the plain at this point (0 everywhere except on a hill).</summary>
+        public static float HillHeight(Vector3 p)
+        {
+            float best = 0f;
+            foreach (var h in Hills)
+            {
+                float d = new Vector2(p.x - h.centre.x, p.z - h.centre.z).magnitude; if (d >= h.radius) continue;
+                best = Mathf.Max(best, h.height * (0.5f + 0.5f * Mathf.Cos(Mathf.PI * d / h.radius)));
+            }
+            return best;
+        }
+
         public static readonly (string flag, Vector3 at, bool house)[] MapMarks =
         {
             ("place_crossroads", Crossroads, false), ("place_farm", Farm, false), ("place_bridge", Bridge, false), ("found_wagon_m01", Wagon, false),
             ("trespassed_camp_m01", Camp, false), ("clue_camp", Camp, false), ("place_burnt_tree", BurntTree, false), ("place_well", Well, false),
-            ("clue_graves", Graves, false), ("met_tobias", HunterBlind, false), ("saw_house_m01", House, true),
+            ("clue_graves", Graves, false), ("met_tobias", HunterBlind, false), ("saw_lookout", Hills[0].centre, false), ("saw_house_m01", House, true),
         };
 
         public const float ForestSouth = 120f;

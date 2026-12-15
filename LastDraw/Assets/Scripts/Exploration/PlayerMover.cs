@@ -60,7 +60,9 @@ namespace LastDraw
             cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
         }
 
-        private bool wasPushing; private float lockedYaw; private Vector2 lockedInput;
+        private bool wasPushing; private float lockedYaw, settle; private Vector2 lockedInput;
+        /// <summary>While set, the body faces this way instead of the way he runs (aiming: he must not twist his arm behind his back).</summary>
+        public Vector3? FaceOverride { get; set; }
         /// <summary>Camera yaw that "stick up" currently means.</summary>
         public float MoveYaw => lockedYaw;
 
@@ -85,9 +87,11 @@ namespace LastDraw
             // owner (2026-12-13): only the joystick steers Jack. The direction is read from the camera at the moment the stick is pushed
             // and kept until it is released, so looking around (or aiming) while running does not bend his path.
             bool pushing = input.magnitude >= 0.01f;
-            // A clearly new stick direction (more than 25 degrees off the one that was locked) is a new decision, so it reads the camera again:
-            // otherwise, after looking round, "stick left" would send him somewhere that is not left on the screen.
-            if (pushing && (!wasPushing || Vector2.Angle(input, lockedInput) > 25f)) { lockedYaw = yawSource != null ? yawSource.eulerAngles.y : 0f; lockedInput = input; }
+            // The camera is read once, when the thumb first lands. While the stick is held Jack only turns as far as the stick itself is turned.
+            // (2026-12-15, phone: re-reading the camera when the stick moved more than 25 degrees made him swing round with no warning.)
+            // The first few hundredths of a second of a floating stick point anywhere, so the reading is taken once the push is real.
+            if (pushing && !wasPushing) { lockedYaw = yawSource != null ? yawSource.eulerAngles.y : 0f; lockedInput = input; settle = 0.08f; }
+            else if (pushing && settle > 0f) { settle -= dt; lockedYaw = yawSource != null ? yawSource.eulerAngles.y : 0f; }
             wasPushing = pushing;
             Quaternion heading = Quaternion.Euler(0f, lockedYaw, 0f);
             Vector3 wish = heading * new Vector3(input.x, 0f, input.y);
@@ -97,7 +101,9 @@ namespace LastDraw
             Vector3 targetVel = wish.normalized * targetSpeed;
             horizontalVelocity = Vector3.MoveTowards(horizontalVelocity, targetVel, acceleration * dt * (IsGrounded ? 1f : 0.35f));
 
-            if (wish.sqrMagnitude > 0.0001f && horizontalVelocity.sqrMagnitude > 0.01f)
+            if (FaceOverride.HasValue && FaceOverride.Value.sqrMagnitude > 0.01f)
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(FaceOverride.Value.normalized, Vector3.up), 1f - Mathf.Exp(-turnSpeed * dt));
+            else if (wish.sqrMagnitude > 0.0001f && horizontalVelocity.sqrMagnitude > 0.01f)
             {
                 Quaternion face = Quaternion.LookRotation(horizontalVelocity.normalized, Vector3.up);
                 transform.rotation = Quaternion.Slerp(transform.rotation, face, 1f - Mathf.Exp(-turnSpeed * dt));

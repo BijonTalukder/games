@@ -62,7 +62,13 @@ namespace LastDraw
                 return Vector2.ClampMagnitude(v, 1f);
             }
         }
-        private bool autoRun;
+        private bool autoRun, aimQueued, reloadQueued, throwQueued;
+        public void QueueThrow() => throwQueued = true;
+        public bool ConsumeThrow() { bool t = throwQueued || (useKeyboardFallback && Input.GetKeyDown(KeyCode.G)); throwQueued = false; return t && !InputGate.IsBlocked; }
+        public void QueueReload() => reloadQueued = true;
+        public bool ConsumeReload() { bool r = reloadQueued || (useKeyboardFallback && Input.GetKeyDown(KeyCode.R)); reloadQueued = false; return r && !InputGate.IsBlocked; }
+        public void QueueAim() => aimQueued = true;
+        public bool ConsumeAim() { bool a = aimQueued; aimQueued = false; return a && !InputGate.IsBlocked; }
         public bool AutoRun => autoRun;
         public void ToggleAutoRun() => autoRun = !autoRun;
         public void SetAutoRun(bool on) => autoRun = on;

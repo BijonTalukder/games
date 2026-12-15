@@ -150,6 +150,32 @@ namespace LastDraw
             healthFill.GetComponent<Image>().color = Color.Lerp(new Color(0.85f, 0.2f, 0.15f, 0.95f), new Color(0.35f, 0.8f, 0.4f, 0.95f), t);
         }
         public float HealthFill => healthFill != null ? healthFill.anchorMax.x : 1f;
+        private TMP_Text wanted;
+        /// <summary>Stars under the health bar: how wanted Jack is (0 hides it).</summary>
+        public void SetWanted(int stars)
+        {
+            Build();
+            if (wanted == null)
+            {
+                var r = Rect("Wanted", (RectTransform)healthFill.parent.parent, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(100f, -276f), new Vector2(640f, 30f));
+                wanted = Text(r, "", 22f, TextAlignmentOptions.Left, new Color(1f, 0.45f, 0.3f));
+            }
+            wanted.text = stars <= 0 ? "" : "WANTED  " + new string('*', stars);
+        }
+        public string WantedText => wanted != null ? wanted.text : "";
+        private TMP_Text hiddenLabel;
+        /// <summary>"HIDDEN" over the crosshair while Jack lies in a bush.</summary>
+        public void SetHidden(bool on)
+        {
+            Build();
+            if (hiddenLabel == null)
+            {
+                var r = Rect("Hidden", (RectTransform)healthFill.parent.parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -120f), new Vector2(400f, 40f));
+                hiddenLabel = Text(r, "", 30f, TextAlignmentOptions.Center, new Color(0.6f, 1f, 0.6f));
+            }
+            hiddenLabel.text = on ? "HIDDEN" : "";
+        }
+        public string HiddenText => hiddenLabel != null ? hiddenLabel.text : "";
         public void Flash() { flashAlpha = 0.45f; flashColor = new Color(0.8f, 0.05f, 0.05f); }
         /// <summary>A warm wash over the screen for a moment: something Jack remembers.</summary>
         public void Glow() { flashAlpha = 0.5f; flashColor = new Color(1f, 0.9f, 0.68f); }

@@ -19,6 +19,50 @@ namespace LastDraw
         /// <summary>Patrol: walks these points back and forth while nothing is wrong.</summary>
         public Vector3[] route = new Vector3[0];
         public bool sits;
+        /// <summary>His own horse, if he has one tied up nearby: he rides it when Jack is on horseback or far ahead.</summary>
+        public Horse horse;
+        private Horse riding;
+        public bool Riding => riding != null;
+
+        private void SwingUp()
+        {
+            LeaveCover(); riding = horse; cc.enabled = false;
+            transform.SetParent(horse.Seat, false); transform.localPosition = Vector3.zero; transform.localRotation = Quaternion.identity;
+            if (body != null) { body.Sitting = true; body.Crouched = false; }
+            horse.MountNpc(transform);
+        }
+        /// <summary>Gets down (or falls off, if he is dead) on the horse's left side.</summary>
+        private void Unseat()
+        {
+            if (riding == null) return; var h = riding; riding = null; h.Dismount();
+            Vector3 spot = h.transform.position - h.transform.right * 1.2f; spot.y = h.transform.position.y;
+            transform.SetParent(null, true); transform.SetPositionAndRotation(spot, Quaternion.Euler(0f, h.transform.eulerAngles.y, 0f));
+            if (body != null) body.Sitting = false;
+            if (!IsDead) cc.enabled = true;
+        }
+        /// <summary>On foot and he needs speed: run for the horse. True while he is busy with that.</summary>
+        private bool GoForHorse(MissionDirector dir)
+        {
+            if (horse == null || riding != null || horse.Mounted) return false;
+            if (!(dir.IsMounted || FlatDistance > 16f)) return false;
+            Vector3 d = horse.transform.position - transform.position; d.y = 0f;
+            if (d.magnitude > 70f) return false;
+            if (d.magnitude < 2.0f) { SwingUp(); return true; }
+            LeaveCover(); SetCrouch(false); steer.Move(cc, transform, d, pursueSpeed * 1.3f, d.magnitude);
+            return true;
+        }
+        /// <summary>In the saddle after Jack: close the distance at a gallop; with guns out, rein in at pistol range and fire.</summary>
+        private void RideAfter(MissionDirector dir, Vector3 to)
+        {
+            bool lethal = State == Awareness.Shooting;
+            float stop = lethal ? 9f : 2.6f;
+            if (!lethal && FlatDistance < 3.2f && riding.Speed < 2.5f) { Unseat(); return; }        // down to lay hands on him
+            float speed = FlatDistance > stop + 10f ? riding.GallopSpeed * 0.92f : FlatDistance > stop ? 5f : 0f;
+            riding.Drive(to, speed);
+            if (!lethal) return;
+            shotTimer -= Time.deltaTime;
+            if (FlatDistance <= shootRange + 3f && shotTimer <= 0f && HasLineOfSight(dir)) { shotTimer = shootInterval * Random.Range(1.0f, 1.6f); Shoot(dir); }
+        }
         [SerializeField] private float noticeRange = 9f, warnRange = 3.5f, restrainRange = 1.5f, pursueSpeed = 4f, giveUpRange = 20f;
         [SerializeField] private float grabTime = 1.0f, runningSpeed = 3.6f;
         [SerializeField] private float maxHealth = 3f, shootRange = 13f, shootInterval = 1.9f, shotDamage = 9f, baseAccuracy = 0.38f;
@@ -54,7 +98,33 @@ namespace LastDraw
         private bool peeking;
         private readonly NpcSteer steer = new NpcSteer(); private int leg, legStep = 1; private float routeWait;
         public Vector3 Home => home;
+        /// <summary>He sees what is in front of him: half the width of his field of view, in degrees.</summary>
+        public const float ViewHalfAngle = 90f;
+        private Vector3 distractAt; private float distractUntil = -1f;
+        public bool Distracted => Time.time < distractUntil && State == Awareness.Idle;
+        /// <summary>How far he would notice Jack right now: less if Jack keeps low, at night, in dust, and almost nothing if Jack is down in a bush.</summary>
+        public float NoticeRangeNow(MissionDirector dir) => noticeRange * (dir.PlayerCrouched ? 0.42f : 1f) * DayCycle.Sight * (dir.PlayerHidden ? 0.15f : 1f);
+        /// <summary>In range and in front of him; or so close he hears a breath; or Jack is sprinting, which anybody hears.</summary>
+        private bool Sees(MissionDirector dir, Vector3 to)
+        {
+            if (FlatDistance < 2.0f && !dir.PlayerHidden) return true;
+            if (dir.PlayerSpeed > 5.8f && !dir.IsMounted && FlatDistance < noticeRange * 0.8f) return true;
+            if (dir.IsMounted && dir.PlayerSpeed > 3f && FlatDistance < noticeRange) return true;        // hooves
+            return FlatDistance < NoticeRangeNow(dir) && Vector3.Angle(transform.forward, to) < ViewHalfAngle;
+        }
+        /// <summary>A stone lands, a bottle breaks: a man who suspects nothing goes to look.</summary>
+        public void Distract(Vector3 at)
+        {
+            if (IsDead || riding != null || !(State == Awareness.Idle || State == Awareness.Suspicious)) return;
+            State = Awareness.Idle; distractAt = at; distractUntil = Time.time + 9f;
+            var d = MissionDirector.Instance; if (d != null) Say(d, "What was that?");
+        }
+        /// <summary>A new post: he leaves where he was and goes to stand there (on his horse, if it is a long way).</summary>
+        public void Rehome(Vector3 p) { home = p; route = new Vector3[0]; sits = false; }
         public int ShotsFired { get; private set; }
+        private float stagger; private Transform chest;
+        /// <summary>1 when a bullet has just struck him: he is thrown back and bends over it for a moment.</summary>
+        public float Stagger => stagger;
         public bool LastShotBlocked { get; private set; }
         /// <summary>Centre of the head, for shots (the head bone when the body is animated).</summary>
         public Vector3 HeadPoint
@@ -85,6 +155,7 @@ namespace LastDraw
 
         public void ResetToHome()
         {
+            Unseat();
             if (body != null) { body.Dead = false; body.Crouched = false; }
             cc.enabled = true; transform.SetPositionAndRotation(home, homeRot);
             if (model != null) { model.localPosition = Vector3.zero; model.localRotation = Quaternion.Euler(0f, 180f, 0f); }
@@ -102,7 +173,7 @@ namespace LastDraw
             if (!Exposed) { SetLethal(); heardEpoch = alertEpoch; return false; }   // the shot hits the cover
             Health -= damage;
             SetLethal(); heardEpoch = alertEpoch;
-            if (Health > 0f) { State = Awareness.Shooting; return false; }
+            if (Health > 0f) { State = Awareness.Shooting; stagger = 1f; var fc = GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Fear, 0.7f); return false; }
             Die(); return true;
         }
 
@@ -116,7 +187,7 @@ namespace LastDraw
         /// <summary>Lies on the ground without touching the story flags (used when a checkpoint is restored with this outlaw already dead).</summary>
         public void SetDeadSilently()
         {
-            LeaveCover(); State = Awareness.Dead; cc.enabled = false;
+            Unseat(); LeaveCover(); State = Awareness.Dead; cc.enabled = false;
             if (ClipPoses) { body.Dead = true; body.Crouched = false; }      // the dying clip lays him down
             else if (model != null) { model.localRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Euler(-88f, 0f, 0f); model.localPosition = new Vector3(0f, 0.18f, 0f); }
         }
@@ -142,10 +213,16 @@ namespace LastDraw
             {
                 case Awareness.Idle:
                     // a man who keeps low and quiet gets much closer before he is noticed
-                    if (FlatDistance < noticeRange * (dir.PlayerCrouched ? 0.42f : 1f)) { State = Awareness.Suspicious; Say(dir, group == "Camp" ? "Hold it. This is Kane's camp." : "Don't know that face."); }
+                    if (Sees(dir, to)) { distractUntil = -1f; State = Awareness.Suspicious; Say(dir, group == "Camp" ? "Hold it. This is Kane's camp." : "Don't know that face."); }
+                    else if (Time.time < distractUntil)
+                    {   // a noise: he walks over to look at it, with his back to wherever Jack is
+                        Vector3 dn = distractAt - transform.position; dn.y = 0f;
+                        if (dn.magnitude > 1.4f) steer.Move(cc, transform, dn, 1.7f, dn.magnitude); else Face(dn);
+                    }
                     else IdleRoutine();
                     break;
                 case Awareness.Suspicious:
+                    if (riding != null) { IdleRoutine(); break; }
                     Face(to);
                     if (FlatDistance > noticeRange + 4f) State = Awareness.Idle;
                     else if (FlatDistance < warnRange) { State = Awareness.Warned; warnTimer = 2f; Say(dir, "That's close enough, stranger."); }
@@ -156,6 +233,8 @@ namespace LastDraw
                     if (warnTimer <= 0f || FlatDistance > warnRange * 1.6f) State = Awareness.Suspicious;
                     break;
                 case Awareness.Pursuing:
+                    if (riding != null) { RideAfter(dir, to); GiveUpCheck(dir); break; }
+                    if (GoForHorse(dir)) { GiveUpCheck(dir); break; }
                     Face(to);
                     if (FlatDistance <= restrainRange) { grabTimer += Time.deltaTime; if (grabTimer >= grabTime) { grabTimer = 0f; dir.Capture(this); return; } }
                     else grabTimer = Mathf.Max(0f, grabTimer - Time.deltaTime * 2f);
@@ -163,6 +242,8 @@ namespace LastDraw
                     GiveUpCheck(dir);
                     break;
                 case Awareness.Shooting:
+                    if (riding != null) { RideAfter(dir, to); GiveUpCheck(dir); break; }
+                    if (GoForHorse(dir)) { GiveUpCheck(dir); break; }
                     Face(to);
                     if (cover == null) cover = dir.ClaimCover(this, shootRange);
                     if (cover != null) { CoverFight(dir, to); GiveUpCheck(dir); break; }
@@ -180,6 +261,12 @@ namespace LastDraw
         /// <summary>Nothing is wrong: walk the patrol, or go back to his post and stand (or sit) there.</summary>
         private void IdleRoutine()
         {
+            if (riding != null)
+            {   // it is over: ride back to his post and get down
+                Vector3 back = home - transform.position; back.y = 0f;
+                if (back.magnitude < 3f) { if (riding.Speed < 1f) Unseat(); return; }
+                riding.Drive(back, back.magnitude > 12f ? 5f : 2.3f); return;
+            }
             if (route != null && route.Length > 1)
             {
                 Vector3 d = route[leg] - transform.position; d.y = 0f;
@@ -191,6 +278,11 @@ namespace LastDraw
                 steer.Move(cc, transform, d, 1.45f, d.magnitude); return;
             }
             Vector3 h = home - transform.position; h.y = 0f;
+            if (h.magnitude > 35f && horse != null && !horse.Mounted)
+            {   // a long way to go: fetch the horse
+                Vector3 hd = horse.transform.position - transform.position; hd.y = 0f;
+                if (hd.magnitude < 70f) { if (hd.magnitude < 2f) SwingUp(); else steer.Move(cc, transform, hd, 2.4f, hd.magnitude); return; }
+            }
             if (h.magnitude > 0.6f) steer.Move(cc, transform, h, 1.6f, h.magnitude);
             else transform.rotation = Quaternion.Slerp(transform.rotation, homeRot, 3f * Time.deltaTime);
         }
@@ -239,7 +331,7 @@ namespace LastDraw
 
         private void Shoot(MissionDirector dir)
         {
-            float acc = AccuracyOverride >= 0f ? AccuracyOverride : baseAccuracy * (dir.PlayerCrouched ? 0.55f : 1f) * (dir.PlayerSpeed > 3f ? 0.75f : 1f);
+            float acc = AccuracyOverride >= 0f ? AccuracyOverride : baseAccuracy * (dir.PlayerCrouched ? 0.55f : 1f) * (dir.PlayerSpeed > 3f ? 0.75f : 1f) * (riding != null ? 0.6f : 1f) * (dir.PlayerSpeed > 7f ? 0.7f : 1f) * Mathf.Lerp(0.5f, 1f, DayCycle.Sight);
             bool hit = Random.value < acc;
             // a bullet cannot go through a wall, a tree or a rock: with something solid in the way it is a miss, whatever the dice say
             Vector3 muzzle = transform.position + Vector3.up * 1.65f, mark = dir.Player.position + Vector3.up * (dir.PlayerCrouched ? 0.6f : 1.1f);
@@ -261,6 +353,14 @@ namespace LastDraw
             var dir = MissionDirector.Instance;
             if (dir == null || dir.Player == null || IsDead) return;
             if (head == null) { var a = GetComponentInChildren<Animator>(); if (a != null && a.isHuman) head = a.GetBoneTransform(HumanBodyBones.Head); if (head == null) return; }
+            if (stagger > 0f)
+            {
+                if (chest == null) { var a = GetComponentInChildren<Animator>(); if (a != null && a.isHuman) chest = a.GetBoneTransform(HumanBodyBones.Spine); }
+                float k = Mathf.Sin(Mathf.Clamp01(stagger) * Mathf.PI);
+                if (chest != null) chest.rotation = Quaternion.AngleAxis(-26f * k, transform.right) * Quaternion.AngleAxis(14f * k, transform.forward) * chest.rotation;
+                if (cc != null && cc.enabled && stagger > 0.6f) cc.Move(-transform.forward * 1.6f * Time.deltaTime);
+                stagger = Mathf.MoveTowards(stagger, 0f, Time.deltaTime / 0.45f);
+            }
             bool look = (State != Awareness.Idle || !isOutlaw) && FlatDistance < 10f;
             headBlend = Mathf.MoveTowards(headBlend, look ? 1f : 0f, Time.deltaTime / 0.4f);
             if (headBlend < 0.01f) return;
@@ -285,6 +385,7 @@ namespace LastDraw
 
         private void Face(Vector3 to)
         {
+            if (riding != null) return;         // in the saddle the horse does the turning
             if (to.sqrMagnitude < 0.01f) return;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(to), 6f * Time.deltaTime);
         }

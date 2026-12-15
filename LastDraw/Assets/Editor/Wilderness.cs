@@ -105,6 +105,7 @@ namespace LastDraw.Editor
         static GameObject Place(string name, Mesh mesh, Vector3 pos, float yaw, Vector3 scale, Material m0, Material m1 = null, float trunkRadius = 0f, Transform parent = null)
         {
             var g = new GameObject(name); g.transform.SetParent(parent != null ? parent : wild, false);
+            pos.y += WorldLayout.HillHeight(pos);          // things stand on the hill, not inside it
             g.transform.position = pos; g.transform.rotation = Quaternion.Euler(0f, yaw, 0f); g.transform.localScale = scale;
             g.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = g.AddComponent<MeshRenderer>(); r.sharedMaterials = m1 != null ? new[] { m0, m1 } : new[] { m0 };
@@ -118,7 +119,13 @@ namespace LastDraw.Editor
         static GameObject Rock(Vector3 pos, Vector3 size, float yaw, bool solid, Material mat = null, Transform parent = null)
         {
             var g = Place("Rock", rockMesh, pos, yaw, size, mat != null ? mat : mRockW, null, size.y < 2.5f ? -1f : 0f, parent);
-            if (solid) g.AddComponent<MeshCollider>().sharedMesh = rockMesh;
+            if (solid)
+            {
+                // Not the lumpy shape itself: Jack wedged himself into the creases between rocks and climbed half-way up them and stuck there
+                // (owner, phone, 2026-12-15). A plain upright cylinder per rock: nothing to climb, and neighbours overlap into one smooth wall.
+                var block = new GameObject("RockBlock"); block.transform.SetParent(g.transform.parent, false); block.transform.position = g.transform.position;
+                var cap = block.AddComponent<CapsuleCollider>(); cap.radius = 0.47f * (size.x + size.z) * 0.5f; cap.height = Mathf.Max(cap.radius * 2f, size.y * 0.85f); cap.center = new Vector3(0f, cap.height * 0.5f - cap.radius * 0.5f, 0f);
+            }
             return g;
         }
         /// <summary>A square timber from a to b (local to the parent).</summary>
@@ -241,11 +248,14 @@ namespace LastDraw.Editor
             BurntTree();
             WellAndGraves();
             HunterBlind();
+            Hills();
             MillerClearing();
+            Dress();
         }
 
         static bool Clear(Vector3 p, float pathGap = 1.7f)
         {
+            if (Vector3.Distance(new Vector3(p.x, 0f, p.z), WorldLayout.Hills[0].centre) < 4.5f) return false;      // the top of Lookout Hill stays open
             if (WorldLayout.PathDistance(p) < pathGap || WorldLayout.RoadDistance(p) < 4.5f) return false;
             if (Vector3.Distance(p, WorldLayout.House) < 21f) return false;
             foreach (var (c, r) in new[] { (WorldLayout.BurntTree, 6f), (WorldLayout.Well, 5f), (WorldLayout.Graves, 4.5f), (WorldLayout.HunterBlind, 4.5f), (WorldLayout.Camp, 15f), (WorldLayout.Farm, 9f), (WorldLayout.Windmill, 7f), (WorldLayout.Wagon, 6f), (WorldLayout.Crossroads, 6f) })

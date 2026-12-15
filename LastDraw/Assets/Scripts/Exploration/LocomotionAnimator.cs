@@ -16,6 +16,11 @@ namespace LastDraw
         private static readonly int DeadId = Animator.StringToHash("Dead");
         private static readonly int ShootId = Animator.StringToHash("Shoot");
         private static readonly int SitId = Animator.StringToHash("Sit");
+        private static readonly int ReloadId = Animator.StringToHash("Reload");
+        private float reloadUntil = -1f; private bool hasReload;
+        public bool Reloading => Time.time < reloadUntil;
+        /// <summary>Opens the revolver and loads it: the arms play the reloading clip for this long, the gun stays in the hand.</summary>
+        public void Reload(float seconds) { if (aimLayer < 0 || Dead || !animator.isActiveAndEnabled) return; reloadUntil = Time.time + seconds; aimUntil = Mathf.Max(aimUntil, reloadUntil + 0.3f); if (hasReload) animator.SetTrigger(ReloadId); }
 
         [SerializeField] private Animator animator;
         [SerializeField, Min(0.1f)] private float runClipSpeed = 5.27f;        // ground speed of the run clip on this rig, m/s
@@ -42,6 +47,9 @@ namespace LastDraw
         public bool Dead { get; set; }
         /// <summary>Holds the gun up and on the aim line for as long as this is set (Jack while zoomed in).</summary>
         public bool Aiming { get; set; }
+        private float drawT = 1f, recoil; private Vector3 drawFromPos; private Quaternion drawFromRot = Quaternion.identity;
+        /// <summary>1 at the instant of a shot, back to 0 in about a fifth of a second.</summary>
+        public float Recoil => recoil;
         /// <summary>Sitting on a crate or a bench (only people who stay put: camp outlaws, card players).</summary>
         public bool Sitting { get; set; }
         private bool hasSit;
@@ -62,6 +70,7 @@ namespace LastDraw
                 if (p.nameHash == SpeedId) hasParams = true;
                 if (p.nameHash == GroundedId) hasStates = true;
                 if (p.nameHash == SitId) hasSit = true;
+                if (p.nameHash == ReloadId) hasReload = true;
             }
             for (int i = 1; i < animator.layerCount; i++) if (animator.GetLayerName(i) == "UpperBody") aimLayer = i;
             if (animator.isHuman)
@@ -75,7 +84,7 @@ namespace LastDraw
         public void Shoot()
         {
             if (aimLayer < 0 || Dead || !animator.isActiveAndEnabled) return;
-            aimUntil = Time.time + aimHold; ShotsShown++;
+            aimUntil = Time.time + aimHold; ShotsShown++; recoil = 1f;
             animator.SetTrigger(ShootId);
         }
 
@@ -113,17 +122,31 @@ namespace LastDraw
             bool up = aimWeight > 0.35f;
             if (gun != null && holsterSocket != null && handSocket != null && up != GunInHand)
             {
-                GunInHand = up; gun.SetParent(up ? handSocket : holsterSocket, false);
-                gun.localPosition = Vector3.zero; gun.localRotation = Quaternion.identity;
+                // the draw (and the return) is seen: the revolver travels between holster and hand instead of blinking from one to the other
+                GunInHand = up; gun.SetParent(up ? handSocket : holsterSocket, true); drawT = 0f;
+                drawFromPos = gun.localPosition; drawFromRot = gun.localRotation;
             }
+            if (gun != null && drawT < 1f)
+            {
+                drawT = Mathf.Min(1f, drawT + Time.deltaTime / 0.14f); float e = drawT * drawT * (3f - 2f * drawT);
+                gun.localPosition = Vector3.Lerp(drawFromPos, Vector3.zero, e); gun.localRotation = Quaternion.Slerp(drawFromRot, Quaternion.identity, e);
+            }
+            recoil = Mathf.MoveTowards(recoil, 0f, Time.deltaTime / 0.22f);
             if (aimWeight < 0.001f || armR == null || handR == null) return;
+            if (Reloading) return;      // both hands are busy with the cylinder: the clip owns the arms
             Vector3 want = AimDirection ?? transform.forward; if (want.sqrMagnitude < 1e-4f) want = transform.forward;
             want.Normalize();
+            // an arm cannot point behind its own back: keep the aim inside 70 degrees of where the chest faces (the body is turning to follow)
+            Vector3 fwd = transform.forward; float yawOff = Vector3.SignedAngle(fwd, Vector3.ProjectOnPlane(want, Vector3.up), Vector3.up);
+            if (Mathf.Abs(yawOff) > 70f) { float pitch = Mathf.Asin(Mathf.Clamp(want.y, -1f, 1f)); Vector3 flat = Quaternion.AngleAxis(Mathf.Sign(yawOff) * 70f, Vector3.up) * fwd; want = (flat * Mathf.Cos(pitch) + Vector3.up * Mathf.Sin(pitch)).normalized; }
             Vector3 have = (handR.position - armR.position).normalized;
             Quaternion fix = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(have, want), aimWeight);
+            // recoil: the muzzle climbs and the arm is thrown up and back, then comes down onto the target again
+            float k = recoil * recoil;
+            fix = Quaternion.AngleAxis(-16f * k, transform.right) * fix;
             armR.rotation = fix * armR.rotation;
             if (armL != null) armL.rotation = fix * armL.rotation;
-            if (GunInHand && gun != null) gun.rotation = Quaternion.LookRotation(want, Vector3.up);
+            if (GunInHand && gun != null && drawT >= 1f) gun.rotation = Quaternion.AngleAxis(-22f * k, transform.right) * Quaternion.LookRotation(want, Vector3.up);
         }
     }
 }

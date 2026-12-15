@@ -33,6 +33,10 @@ namespace LastDraw
         public bool Talkable => !Indoors && !Fleeing && isActiveAndEnabled;
         /// <summary>Walks faster until this time (somebody frightened her).</summary>
         public float HurryUntil { get; set; }
+        /// <summary>Walks with Jack (a frightened man being seen home): keeps a few steps behind him, hurries to keep up.</summary>
+        public bool Escort { get; set; }
+        /// <summary>From now on this is where he stays.</summary>
+        public void MoveHome(Vector3 p) { home = p; route = new Vector3[0]; }
 
         private CharacterController cc; private LocomotionAnimator body; private readonly NpcSteer steer = new NpcSteer();
         private Vector3 home; private Quaternion homeRot; private int leg; private float wait, calmFor; private bool barked;
@@ -81,6 +85,11 @@ namespace LastDraw
             if (dir.Busy || (dir.Hud != null && dir.Hud.DialogueOpen)) { if (FlatDistance < 5f) Face(to); return; }
             if (!barked && firstBark.Length > 0 && FlatDistance < 7f && dir.Hud != null && Time.time > MissionNpc.QuietUntil) { barked = true; dir.Hud.Bark(displayName, firstBark, 3.2f); }
 
+            if (Escort)
+            {
+                if (FlatDistance > 3.2f) steer.Move(cc, transform, to, FlatDistance > 9f ? 4.2f : 2.4f, FlatDistance); else Face(to);
+                return;
+            }
             if (follows && MissionState.Has("met_" + id) && !dir.InInterior && dir.Player.position.z < 66f && MissionState.Stage == MissionStage.FindHouse)
             {
                 // the "friendly" stranger keeps Jack in sight from a distance, and finds something else to look at when Jack turns round

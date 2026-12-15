@@ -7,7 +7,7 @@ namespace LastDraw
     /// <summary>Circular on-screen button for exploration: SPRINT (toggle, ends when you stop), JUMP (tap), DUCK (toggle).</summary>
     public class ExplorationButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
     {
-        public enum Kind { Sprint, Jump, Duck, Fire, AutoRun }
+        public enum Kind { Sprint, Jump, Duck, Fire, AutoRun, Aim, Reload, Throw }
 
         [SerializeField] private Kind kind;
         [SerializeField] private ExplorationControls controls;
@@ -30,6 +30,9 @@ namespace LastDraw
                 case Kind.Duck: controls.ToggleDuck(); break;
                 case Kind.Fire: controls.QueueFire(); break;
                 case Kind.AutoRun: controls.ToggleAutoRun(); break;
+                case Kind.Aim: controls.QueueAim(); break;
+                case Kind.Reload: controls.QueueReload(); break;
+                case Kind.Throw: controls.QueueThrow(); break;
             }
         }
 
@@ -40,11 +43,13 @@ namespace LastDraw
         }
 
         private void OnDisable() => pointerId = int.MinValue;
+        private ThirdPersonCamera view;
+        private bool Aiming() { if (view == null && Camera.main != null) view = Camera.main.GetComponent<ThirdPersonCamera>(); return view != null && view.ZoomTarget > 0.5f; }
 
         private void Update()
         {
             if (tintTarget == null || controls == null) return;
-            bool on = kind == Kind.Duck ? controls.DuckHeld : kind == Kind.Sprint ? controls.Sprint : kind == Kind.AutoRun ? controls.AutoRun : pointerId != int.MinValue;
+            bool on = kind == Kind.Duck ? controls.DuckHeld : kind == Kind.Sprint ? controls.Sprint : kind == Kind.AutoRun ? controls.AutoRun : kind == Kind.Aim ? Aiming() : pointerId != int.MinValue;
             tintTarget.color = on ? activeTint : idleTint;
         }
     }

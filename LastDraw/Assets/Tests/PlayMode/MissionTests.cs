@@ -938,7 +938,7 @@ namespace LastDraw.Tests
         public IEnumerator JackCanRideAHorseFasterThanAnyOutlawRunsAndGetDownAgain()
         {
             yield return Load();
-            Assert.GreaterOrEqual(Horse.All.Count, 3, "two in town, one at the camp");
+            Assert.GreaterOrEqual(Horse.All.Count, 3, "two in town, one at the camp (and one at the farm)");
             Horse bess = null; foreach (var h in Horse.All) if (h.horseName == "Bess") bess = h;
             Assert.IsNotNull(bess);
             var ha = bess.GetComponentInChildren<Animator>(); Assert.IsNotNull(ha.runtimeAnimatorController);
@@ -996,6 +996,441 @@ namespace LastDraw.Tests
             Assert.IsFalse(dir.IsMounted); Assert.IsNull(jack.parent);
             Assert.Less(Vector3.Distance(jack.position, MissionState.Checkpoint), 0.8f);
             Assert.IsTrue(jack.GetComponent<PlayerMover>().enabled); Assert.IsFalse(bess.Mounted);
+        }
+
+        [UnityTest]
+        public IEnumerator ShootingBehindWhileRunningTurnsTheBodyInsteadOfTwistingTheArm()
+        {
+            // owner (2026-12-15): "when I shoot backwards the hand goes all wrong"
+            yield return LoadFight();
+            var controls = Object.FindFirstObjectByType<ExplorationControls>(); var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            var body = jack.GetComponent<LocomotionAnimator>(); var anim = jack.GetComponentInChildren<Animator>();
+            dir.TeleportPlayer(new Vector3(0f, 0.02f, -24f), 0f);
+            foreach (var o in dir.AllOutlaws) o.AccuracyOverride = 0f;
+            tpc.SetHeading(0f, 10f); yield return null; yield return null;
+            controls.OverrideMove = new Vector2(0f, 1f);                   // running north
+            yield return Wait(0.8f);
+            tpc.SetHeading(180f, 6f); yield return null; yield return null;     // look back over his shoulder
+            Assert.IsTrue(gun.TryFire());
+            float worstArm = 0f, end = Time.realtimeSinceStartup + 0.9f; Vector3 start = jack.position;
+            Transform shoulder = anim.GetBoneTransform(HumanBodyBones.RightUpperArm), hand = anim.GetBoneTransform(HumanBodyBones.RightHand), chest = anim.GetBoneTransform(HumanBodyBones.Chest);
+            while (Time.realtimeSinceStartup < end)
+            {
+                yield return null;
+                if (body.AimWeight < 0.5f) continue;
+                Vector3 arm = Vector3.ProjectOnPlane(hand.position - shoulder.position, Vector3.up);
+                worstArm = Mathf.Max(worstArm, Vector3.Angle(arm, jack.forward));
+            }
+            Assert.Less(worstArm, 80f, "the gun arm stays in front of his chest");
+            Assert.Less(Vector3.Angle(jack.forward, Vector3.back), 25f, "his body has turned to the shot");
+            Assert.Greater(jack.position.z - start.z, 2f, "and he is still running north (backing away from what he shoots at)");
+            controls.OverrideMove = Vector2.zero;
+            yield return Wait(2.2f);
+            controls.OverrideMove = new Vector2(0f, 1f); yield return Wait(0.8f);
+            Assert.Less(Vector3.Angle(jack.forward, Quaternion.Euler(0f, 180f, 0f) * Vector3.forward), 30f, "gun down, new push: he runs where the camera looks and faces it");
+            controls.OverrideMove = Vector2.zero;
+        }
+
+        [UnityTest]
+        public IEnumerator TheValleyIsDressedGrassTelegraphLineOutcropsCrowsAndTumbleweed()
+        {
+            yield return Load();
+            var grass = GameObject.Find("Grass"); Assert.IsNotNull(grass);
+            Assert.Greater(grass.transform.childCount, 40, "grass in chunks across the valley");
+            // static batching may point every chunk at one combined mesh, so each mesh is counted once
+            long tris = 0; var seen = new System.Collections.Generic.HashSet<Mesh>(); foreach (var mf in grass.GetComponentsInChildren<MeshFilter>()) if (seen.Add(mf.sharedMesh)) tris += Tris(mf.sharedMesh);
+            Assert.Greater(tris, 4000); Assert.Less(tris, 60000, "and still cheap");
+            foreach (var lg in grass.GetComponentsInChildren<LODGroup>()) { Assert.IsNotNull(lg); break; }
+            Assert.IsNotNull(GameObject.Find("TelegraphLine")); Assert.Greater(GameObject.Find("TelegraphLine").transform.childCount, 20, "poles and wire out to the farm");
+            Assert.IsNotNull(GameObject.Find("Outcrops"));
+            var crows = Object.FindObjectsByType<CirclingBirds>(FindObjectsSortMode.None); Assert.GreaterOrEqual(crows.Length, 3);
+            var weeds = Object.FindObjectsByType<Tumbleweed>(FindObjectsSortMode.None); Assert.GreaterOrEqual(weeds.Length, 5);
+            Vector3 w0 = weeds[0].transform.position; Vector3 c0 = crows[0].transform.GetChild(0).position;
+            dir.TeleportPlayer(crows[0].transform.position - Vector3.up * crows[0].transform.position.y + new Vector3(6f, 0f, -6f), 0f);
+            yield return Wait(1.5f);
+            Assert.Greater(Vector3.Distance(weeds[0].transform.position, w0), 0.8f, "tumbleweed rolls on the wind");
+            Assert.Greater(Vector3.Distance(crows[0].transform.GetChild(0).position, c0), 1.5f, "crows circle");
+            Assert.GreaterOrEqual(Horse.All.Count, 4, "and a horse was left at the farm");
+        }
+
+        [UnityTest]
+        public IEnumerator JackCanWalkUpLookoutHillAndReadTheValleyFromTheTop()
+        {
+            // owner (2026-12-15): "can't we climb the hills?"
+            yield return Load();
+            var controls = Object.FindFirstObjectByType<ExplorationControls>(); var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            var hill = WorldLayout.Hills[0];
+            Assert.AreEqual(hill.height, WorldLayout.HillHeight(hill.centre), 0.01f); Assert.AreEqual(0f, WorldLayout.HillHeight(hill.centre + new Vector3(hill.radius + 1f, 0f, 0f)));
+            Assert.IsTrue(Physics.Raycast(hill.centre + Vector3.up * 30f, Vector3.down, out var top, 40f)); Assert.AreEqual(hill.height, top.point.y, 0.3f, "the hill is really there, as tall as the map says");
+            dir.TeleportPlayer(hill.centre + new Vector3(hill.radius + 2f, 0.05f, 0f), -90f);
+            tpc.SetHeading(-90f, 10f); yield return null; yield return null;
+            controls.OverrideMove = new Vector2(0f, 1f);
+            float end = Time.realtimeSinceStartup + 9f;
+            while (jack.position.y < hill.height - 0.6f && Time.realtimeSinceStartup < end) yield return null;
+            controls.OverrideMove = Vector2.zero;
+            Assert.Greater(jack.position.y, hill.height - 0.6f, "he walks to the top");
+            Assert.IsTrue(jack.GetComponent<PlayerMover>().IsGrounded || jack.GetComponent<CharacterController>().isGrounded, "on his feet, not sliding or floating");
+            dir.TeleportPlayer(WorldLayout.Lookout + new Vector3(0.3f, 0.1f, 0f), 0f); yield return Wait(0.5f);
+            Assert.AreEqual("LOOK OVER THE VALLEY", dir.Hud.PromptText); dir.Hud.TapPrompt();
+            StringAssert.Contains("windmill", dir.Hud.CurrentBody); dir.Hud.Continue();
+            Assert.IsTrue(MissionState.Has("saw_lookout"));
+            // the house is still hidden, even from up here
+            var hc = Environment_HouseCollider(); Vector3 house = hc.bounds.center; house.y = 4f;
+            Assert.IsTrue(Physics.Linecast(WorldLayout.Lookout + Vector3.up * 1.7f, house, out var hit, ~0, QueryTriggerInteraction.Ignore) && hit.collider != hc, "the ridge still hides the house from the hilltop");
+        }
+
+        [UnityTest]
+        public IEnumerator JackDoesNotGetStuckInTheRocksAroundTheClearing()
+        {
+            // owner, phone (2026-12-15): "I keep getting stuck between the rocks"
+            yield return Load();
+            var controls = Object.FindFirstObjectByType<ExplorationControls>(); var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>(); var mv = jack.GetComponent<PlayerMover>();
+            Vector3 c = WorldLayout.House;
+            // from inside the clearing and from outside it: run hard into the ridge at several places, then turn round. He must always get away, and never end up on top of a rock.
+            foreach (var (startOff, yaw) in new[] { (new Vector3(9f, 0f, -9f), 135f), (new Vector3(-9f, 0f, -9f), 215f), (new Vector3(0f, 0f, 11f), 0f), (new Vector3(-30f, 0f, 0f), 90f), (new Vector3(0f, 0f, -31f), 0f), (new Vector3(24f, 0f, -22f), -45f) })
+            {
+                dir.TeleportPlayer(c + startOff + Vector3.up * 0.05f, yaw);
+                tpc.SetHeading(yaw, 12f); yield return null; yield return null;
+                controls.OverrideMove = new Vector2(0f, 1f); controls.SetSprint(true);
+                yield return Wait(2.2f);
+                controls.OverrideMove = new Vector2(0.7f, 0.7f); yield return Wait(0.8f);      // grind along it
+                Assert.Less(jack.position.y, 0.8f, "he did not climb onto a rock (from " + startOff + ")");
+                Vector3 stuckAt = jack.position;
+                controls.OverrideMove = Vector2.zero; yield return null; yield return null;
+                tpc.SetHeading(yaw + 180f, 12f); yield return null; yield return null;
+                controls.OverrideMove = new Vector2(0f, 1f);
+                yield return Wait(1.6f);
+                controls.OverrideMove = Vector2.zero; controls.SetSprint(false);
+                Assert.Greater(Vector3.Distance(jack.position, stuckAt), 4f, "turning round, he runs clear of the rocks (from " + startOff + ")");
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AShotHasWeightRecoilDustHitMarkStaggerAndTheHeadShotHangsInTheAir()
+        {
+            // owner (2026-12-15): "the moment of firing has to feel great"
+            yield return LoadFight();
+            var body = jack.GetComponent<LocomotionAnimator>(); var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>(); var cross = Object.FindFirstObjectByType<CrosshairFeedback>();
+            Assert.IsNotNull(cross, "crosshair feedback on the HUD");
+            foreach (var t in new System.Collections.Generic.List<Townsfolk>(Townsfolk.All)) t.gameObject.SetActive(false);   // nobody walks through the line of fire (a citizen in the way stops the bullet)
+            var a = dir.Outlaws[0]; foreach (var o in dir.AllOutlaws) o.AccuracyOverride = 0f;
+            SetField(a, "pursueSpeed", 0f); SetField(a, "shootInterval", 99f);
+            AimAt(a, 8f); yield return Wait(0.5f);
+            // a miss into the ground: recoil, a kick of the view, dust where it lands, no hit mark
+            yield return Crosshair(() => a.transform.position + new Vector3(2.5f, 0.02f, 0f));
+            Assert.IsFalse(cross.OnTarget);
+            int imp = gun.ImpactsShown; Assert.IsTrue(gun.TryFire());
+            Assert.AreEqual(1f, body.Recoil, 0.01f, "the arm is thrown by the shot");
+            Assert.AreEqual(imp + 1, gun.ImpactsShown, "dust where the bullet struck the ground");
+            Assert.AreEqual(0, cross.HitMarks);
+            float kick = 0f, end = Time.realtimeSinceStartup + 0.6f; bool drawn = false;
+            while (Time.realtimeSinceStartup < end) { yield return null; kick = Mathf.Max(kick, tpc.KickNow); if (body.GunInHand) drawn = true; }
+            Assert.Greater(kick, 0.8f, "the view kicks"); Assert.Less(tpc.KickNow, 0.05f, "and comes back");
+            Assert.IsTrue(drawn, "the revolver came out of the holster into his hand"); Assert.Less(body.Recoil, 0.05f);
+            // on the body: the crosshair is red before the shot, the hit mark shows, he is thrown back and lives
+            yield return Crosshair(() => Chest(a)); yield return null; yield return null; yield return null; yield return null;
+            Assert.IsTrue(cross.OnTarget, "red crosshair on a man");
+            Vector3 before = a.transform.position;
+            Assert.IsTrue(gun.TryFire()); Assert.AreSame(a, gun.LastTarget);
+            Assert.AreEqual(1, cross.HitMarks); yield return null; Assert.IsTrue(cross.HitMarkVisible);
+            Assert.Greater(a.Stagger, 0.5f, "he feels it");
+            yield return Wait(0.6f);
+            Assert.Greater(Vector3.Distance(a.transform.position, before), 0.1f, "and is knocked back a step"); Assert.Less(a.Stagger, 0.05f);
+            Assert.IsFalse(gun.SlowMotion); Assert.AreEqual(1f, Time.timeScale);
+            // the head: time hangs for a moment, then runs again
+            yield return Crosshair(() => a.HeadPoint);
+            Assert.IsTrue(gun.TryFire()); Assert.IsTrue(gun.LastHeadshot); Assert.IsTrue(a.IsDead);
+            Assert.IsTrue(gun.SlowMotion); Assert.Less(Time.timeScale, 0.5f, "slow motion on the killing head shot");
+            Assert.AreEqual(2, cross.HitMarks);
+            yield return Wait(0.8f);
+            Assert.IsFalse(gun.SlowMotion); Assert.AreEqual(1f, Time.timeScale, "and back to full speed");
+        }
+
+        // ------------------------------------------------------------------ stage A (owner, 2026-12-15): six shots, riders, Jack's face
+        [UnityTest]
+        public IEnumerator TheRevolverHoldsSixThenJackMustReload()
+        {
+            yield return LoadFight();
+            var body = jack.GetComponent<LocomotionAnimator>(); var controls = Object.FindFirstObjectByType<ExplorationControls>();
+            foreach (var o in dir.AllOutlaws) { o.AccuracyOverride = 0f; SetField(o, "pursueSpeed", 0f); }
+            dir.TeleportPlayer(new Vector3(60f, 0.02f, 20f), 90f); yield return Wait(0.3f);     // out on the plain, firing at nothing
+            Assert.AreEqual(6, gun.Ammo); Assert.AreEqual(6, gun.Capacity);
+            for (int i = 0; i < 6; i++) { Assert.IsTrue(gun.TryFire(), "shot " + (i + 1)); Assert.AreEqual(5 - i, gun.Ammo); yield return null; }
+            Assert.IsFalse(gun.TryFire(), "the seventh pull is a click"); Assert.AreEqual(6, gun.ShotsFired);
+            float end = Time.realtimeSinceStartup + 1.5f; while (!gun.Reloading && Time.realtimeSinceStartup < end) yield return null;
+            Assert.IsTrue(gun.Reloading, "an empty gun is reloaded without being asked"); Assert.IsTrue(body.Reloading, "and it is seen: his hands work the cylinder");
+            Assert.IsFalse(gun.TryFire(), "no shot while loading");
+            var label = GameObject.Find("AmmoLabel").GetComponent<TMPro.TMP_Text>(); yield return null; Assert.AreEqual("RELOADING", label.text);
+            end = Time.realtimeSinceStartup + 4f; while (gun.Reloading && Time.realtimeSinceStartup < end) yield return null;
+            Assert.IsFalse(gun.Reloading); Assert.AreEqual(6, gun.Ammo); yield return null; Assert.AreEqual("6 / 6", label.text);
+            Assert.IsTrue(gun.TryFire()); Assert.AreEqual(5, gun.Ammo);
+            controls.QueueReload(); yield return null; yield return null;          // topping up by hand
+            Assert.IsTrue(gun.Reloading);
+        }
+
+        [UnityTest]
+        public IEnumerator AnOutlawMountsHisHorseToChaseAndHisHorseIsFreeWhenHeFalls()
+        {
+            yield return LoadFight();
+            MissionNpc rider = null; foreach (var o in dir.ExtraOutlaws) if (o.name == "Outlaw_RoadNorth") rider = o;
+            Assert.IsNotNull(rider.horse, "the road rider has a horse tied at the crossroads");
+            foreach (var o in dir.AllOutlaws) o.AccuracyOverride = 0f;
+            foreach (var o in dir.ExtraOutlaws) if (o != rider) o.gameObject.SetActive(false);
+            rider.route = new Vector3[0];
+            var hcc = rider.GetComponent<CharacterController>(); hcc.enabled = false; rider.transform.position = rider.horse.transform.position + new Vector3(-5f, 0f, 0f); hcc.enabled = true;
+            dir.TeleportPlayer(rider.transform.position + new Vector3(-34f, 0f, -6f), 90f);     // well beyond pistol range, out on the plain
+            yield return Wait(0.3f);
+            MissionNpc.SetLethal(rider.transform.position);
+            float end = Time.realtimeSinceStartup + 8f; while (!rider.Riding && Time.realtimeSinceStartup < end) yield return null;
+            Assert.IsTrue(rider.Riding, "he runs to his horse and swings up"); Assert.IsTrue(rider.horse.Mounted); Assert.IsTrue(rider.horse.NpcRider);
+            Assert.IsTrue(rider.transform.IsChildOf(rider.horse.transform));
+            float d0 = rider.FlatDistance, fastest = 0f; end = Time.realtimeSinceStartup + 6f;
+            while (Time.realtimeSinceStartup < end && rider.FlatDistance > 12f) { fastest = Mathf.Max(fastest, rider.horse.Speed); yield return null; }
+            Assert.Greater(fastest, 6f, "at a gallop"); Assert.Less(rider.FlatDistance, d0 - 12f, "closing on Jack");
+            end = Time.realtimeSinceStartup + 8f; while (rider.ShotsFired == 0 && Time.realtimeSinceStartup < end) yield return null;
+            Assert.Greater(rider.ShotsFired, 0, "and he shoots from the saddle");
+            var his = rider.horse;
+            rider.TakeHit(99f);
+            Assert.IsTrue(rider.IsDead); Assert.IsFalse(rider.Riding); Assert.IsFalse(his.Mounted, "the horse is free"); Assert.IsNull(rider.transform.parent);
+            yield return Wait(1.0f);
+            dir.TeleportPlayer(his.transform.position + his.transform.right * -1.6f, 0f); yield return Wait(9.5f);    // the alarm dies down
+            dir.MountHorse(his); yield return Wait(0.3f);
+            Assert.IsTrue(dir.IsMounted, "and Jack can take it"); Assert.AreSame(his, dir.CurrentHorse);
+        }
+
+        [UnityTest]
+        public IEnumerator JacksFaceIsShownCloseUpAtTheMomentsThatMatterAndHeGetsHisBreathBack()
+        {
+            yield return Load();
+            var fc = FaceCam.Instance; Assert.IsNotNull(fc);
+            yield return Wait(0.6f);
+            Assert.IsFalse(fc.Showing, "not on screen while nothing is happening"); Assert.IsFalse(fc.GetComponent<Camera>().enabled, "and not rendered");
+            var josiah = Citizen("josiah"); dir.TeleportPlayer(josiah.transform.position + new Vector3(0f, 0f, -1.8f), 0f); yield return Wait(0.4f);
+            dir.Hud.TapPrompt(); yield return Wait(0.5f);
+            Assert.IsTrue(fc.Showing, "his face is shown while he talks"); Assert.IsTrue(fc.GetComponent<Camera>().enabled);
+            var head = jack.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head);
+            Assert.Less(Vector3.Distance(fc.transform.position, head.position), 1.1f, "close on the face");
+            Assert.Less(Vector3.Angle(fc.transform.forward, head.position + Vector3.up * 0.07f - fc.transform.position), 3f, "looking at it");
+            Assert.Greater(Vector3.Dot(fc.transform.position - head.position, jack.forward), 0.5f, "from the front");
+            Assert.IsNotNull(GameObject.Find("FacePortrait"));
+            dir.Hud.Choose(2); dir.Hud.Continue(); yield return Wait(0.8f);
+            Assert.IsFalse(fc.Showing, "and goes away again");
+            int shown = fc.TimesShown;
+            dir.DamageJack(30f); yield return Wait(0.4f);
+            Assert.IsTrue(fc.Showing, "when he is hit"); Assert.AreEqual(shown + 1, fc.TimesShown);
+            Assert.AreEqual(70f, dir.JackHealth, 0.5f);
+            yield return Wait(7.5f);
+            Assert.Greater(dir.JackHealth, 73f, "left alone for a while, he recovers");
+            Assert.IsFalse(fc.Showing);
+        }
+
+        // ------------------------------------------------------------------ stage B (owner, 2026-12-15): notoriety, jobs, keepsakes, Silas, Jack's own voice
+        private IEnumerator TalkAndPick(Townsfolk who, int option)
+        {
+            dir.TeleportPlayer(who.transform.position + who.transform.forward * 1.7f, 0f); yield return Wait(0.4f);
+            dir.TalkTo(who); Assert.IsTrue(dir.Hud.DialogueOpen, "talking to " + who.displayName);
+            if (dir.Hud.ChoiceCount > 0) dir.Hud.Choose(option);
+        }
+
+        [UnityTest]
+        public IEnumerator ShootingInTownMakesJackWantedAndPeopleStopTalkingAndKanesMenComeIn()
+        {
+            yield return LoadFight();
+            Assert.AreEqual(0f, MissionState.Notoriety); Assert.AreEqual("", dir.Hud.WantedText);
+            foreach (var o in dir.AllOutlaws) { o.AccuracyOverride = 0f; SetField(o, "pursueSpeed", 0f); SetField(o, "shootInterval", 99f); }
+            dir.TeleportPlayer(new Vector3(0f, 0.02f, -20f), 180f); yield return Wait(0.2f);
+            Assert.IsTrue(gun.TryFire()); yield return null;
+            Assert.AreEqual(12f, MissionState.Notoriety, 0.01f, "a shot in the street is remembered");
+            dir.TeleportPlayer(new Vector3(60f, 0.02f, 20f), 90f); yield return Wait(0.2f);
+            Assert.IsTrue(gun.TryFire()); yield return null;
+            Assert.AreEqual(12f, MissionState.Notoriety, 0.01f, "a shot out on the plain is nobody's business");
+            var amos = Citizen("amos");
+            MissionNpc.ClearAlert(); amos.Calm(); yield return null;
+            dir.TalkTo(amos); Assert.AreEqual(3, dir.Hud.ChoiceCount, "still on speaking terms"); dir.Hud.Choose(2); dir.Hud.Continue();
+            MissionJobs.Notice(40f); yield return null;
+            StringAssert.Contains("WANTED", dir.Hud.WantedText); Assert.AreEqual(2, MissionJobs.Stars);
+            dir.TalkTo(amos); Assert.AreEqual(0, dir.Hud.ChoiceCount, "the storekeeper will not talk to a gunman"); StringAssert.Contains("shooting men", dir.Hud.CurrentBody); dir.Hud.Continue();
+            Citizen("josiah").Calm(); dir.TalkTo(Citizen("josiah")); Assert.AreEqual(3, dir.Hud.ChoiceCount, "the old man still will"); dir.Hud.Choose(2); dir.Hud.Continue();
+            MissionNpc campMan = null; foreach (var o in dir.ExtraOutlaws) if (o.group == "Camp") campMan = o;
+            Vector3 post = campMan.Home;
+            MissionJobs.Notice(30f); yield return Wait(0.3f);
+            Assert.IsTrue(MissionState.Has("reinforcements_m01"), "at four stars Kane sends more men into town");
+            Assert.IsTrue(WorldLayout.InTown(campMan.Home) && Vector3.Distance(campMan.Home, post) > 50f, "the camp men's new post is the street");
+        }
+
+        [UnityTest]
+        public IEnumerator FourSmallJobsForThePeopleOfDustCreek()
+        {
+            yield return Load();
+            var jobs = MissionJobs.Instance; Assert.IsNotNull(jobs);
+            foreach (var o in dir.AllOutlaws) o.AccuracyOverride = 0f;
+            MissionJobs.Notice(40f);
+            // 1. the widow's letter
+            var martha = Citizen("martha"); yield return TalkAndPick(martha, 2);
+            StringAssert.Contains("letter", dir.Hud.CurrentBody.ToLower()); dir.Hud.Continue();
+            Assert.IsTrue(MissionState.Has("job_martha"));
+            MissionInteractable letter = null; foreach (var x in Object.FindObjectsByType<MissionInteractable>(FindObjectsSortMode.None)) if (x.id == "widow_letter") letter = x;
+            dir.TeleportPlayer(letter.transform.position + new Vector3(-0.4f, 0f, 0.2f), 0f); yield return Wait(0.4f);
+            Assert.AreEqual("LEAVE THE WIDOW'S LETTER", dir.Hud.PromptText); dir.Hud.TapPrompt(); dir.Hud.Continue();
+            Assert.IsTrue(MissionState.Has("jobdone_martha")); Assert.AreEqual(1, MissionJobs.JobsDone);
+            Assert.AreEqual(25f, MissionState.Notoriety, 0.01f, "a kindness takes the edge off his name");
+            // 2. Bram's mare
+            var bram = Citizen("bram"); yield return TalkAndPick(bram, 2);
+            StringAssert.Contains("Penny", dir.Hud.CurrentBody); dir.Hud.Continue();
+            Horse penny = null; foreach (var h in Horse.All) if (h.horseName == "Penny") penny = h; Assert.IsNotNull(penny);
+            var pcc = penny.GetComponent<CharacterController>(); pcc.enabled = false; penny.transform.position = new Vector3(12f, 0.02f, 21f); pcc.enabled = true;     // ridden home (the ride itself is tested elsewhere)
+            float reload = gun == null ? jack.GetComponent<JackGun>().ReloadTime : gun.ReloadTime;
+            yield return Wait(0.4f);
+            Assert.IsTrue(MissionState.Has("jobdone_bram")); Assert.Less(jack.GetComponent<JackGun>().ReloadTime, reload, "Bram's thanks: a faster reload");
+            // 3. Tobias walked to town
+            var tobias = Citizen("tobias"); yield return TalkAndPick(tobias, 2); dir.Hud.Continue();
+            Assert.IsFalse(MissionState.Has("job_tobias"), "a stranger does not go with him the first time they speak");
+            yield return TalkAndPick(tobias, 2); StringAssert.Contains("hobble", dir.Hud.CurrentBody); dir.Hud.Continue();
+            Assert.IsTrue(tobias.Escort);
+            Vector3 t0 = tobias.transform.position;
+            dir.TeleportPlayer(t0 + new Vector3(-9f, 0f, -9f), 0f); yield return Wait(2.5f);
+            Assert.Greater(Vector3.Distance(tobias.transform.position, t0), 3f, "he follows Jack");
+            var tcc = tobias.GetComponent<CharacterController>(); tcc.enabled = false; tobias.transform.position = new Vector3(-6f, 0.02f, 26f); tcc.enabled = true;
+            dir.TeleportPlayer(new Vector3(-6f, 0.02f, 22f), 0f); yield return Wait(0.5f);
+            Assert.IsTrue(MissionState.Has("jobdone_tobias")); Assert.IsFalse(tobias.Escort);
+            // 4. Clara and the man who follows her
+            MissionState.SetFlag("event_harass");
+            var clara = Citizen("clara"); clara.route = new Vector3[0]; yield return TalkAndPick(clara, 2); dir.Hud.Continue();
+            Assert.IsTrue(MissionState.Has("job_clara"));
+            var bully = dir.Outlaws[1];
+            dir.TeleportPlayer(bully.transform.position + new Vector3(0f, 0f, -2.6f), 0f);
+            float end = Time.realtimeSinceStartup + 9f; while (!MissionState.Has("clara_safe") && Time.realtimeSinceStartup < end) yield return null;
+            Assert.IsTrue(MissionState.Has("clara_safe"), "standing up to him, without a shot, is enough"); Assert.IsFalse(MissionNpc.AreaAlert); Assert.IsFalse(bully.IsDead);
+            yield return TalkAndPick(clara, 2); StringAssert.Contains("ring of rock", dir.Hud.CurrentBody); dir.Hud.Continue(); yield return Wait(0.4f);
+            Assert.IsTrue(MissionState.Has("jobdone_clara")); Assert.IsTrue(MissionState.Has("clue_clara"), "and she tells him the way in");
+            Assert.AreEqual(4, MissionJobs.JobsDone); Assert.AreEqual(0f, MissionState.Notoriety, 0.01f);
+        }
+
+        [UnityTest]
+        public IEnumerator EightKeepsakesTheTallManOnTheHillAndJackTalksToHimself()
+        {
+            yield return Load();
+            var jobs = MissionJobs.Instance;
+            // keepsakes
+            int found = 0;
+            foreach (var x in Object.FindObjectsByType<MissionInteractable>(FindObjectsSortMode.None))
+            {
+                if (!x.keepsake) continue;
+                Assert.IsNotNull(x.transform.Find("Glint"), "something to catch the eye");
+                dir.TeleportPlayer(x.transform.position + new Vector3(0.3f, 0.05f, 0.2f), 0f); yield return Wait(0.35f);
+                if (!dir.Hud.PromptVisible || !dir.Hud.PromptText.StartsWith("PICK UP")) { yield return Wait(0.5f); }
+                StringAssert.StartsWith("PICK UP", dir.Hud.PromptText, x.id + " at " + x.transform.position);
+                dir.Hud.TapPrompt(); Assert.AreEqual("Jack remembers", dir.Hud.CurrentSpeaker); dir.Hud.Continue(); found++;
+                Assert.AreEqual(found, MissionJobs.Keepsakes);
+            }
+            Assert.AreEqual(MissionJobs.KeepsakeTotal, found);
+            float end = Time.realtimeSinceStartup + 2f; while (!dir.Hud.DialogueOpen && Time.realtimeSinceStartup < end) yield return null;
+            Assert.IsTrue(MissionState.Has("keepsakes_all_m01")); StringAssert.Contains("happy", dir.Hud.CurrentBody, "all eight: one last memory"); dir.Hud.Continue();
+            // the watcher
+            Assert.IsNull(GameObject.Find("SilasWatcher") != null && GameObject.Find("SilasWatcher").GetComponent<MissionNpc>() != null ? "brain" : null, "only a figure");
+            dir.TeleportPlayer(new Vector3(-8f, 0.02f, -18f), 0f); yield return Wait(0.5f);
+            Assert.IsFalse(jobs.WatcherVisible, "nobody watches a man who has asked no questions");
+            MissionState.SetFlag("clue_test_a"); yield return Wait(0.5f);
+            Assert.IsTrue(jobs.WatcherVisible, "once Jack starts asking, a tall man stands on a hill");
+            var w = GameObject.Find("SilasWatcher").transform; Assert.Greater(w.position.y, 4f, "up on the hill"); Assert.Greater(Vector3.Distance(w.position, jack.position), 60f);
+            dir.TeleportPlayer(w.position - Vector3.up * w.position.y + new Vector3(30f, 0f, 0f), -90f); yield return Wait(0.5f);
+            Assert.IsFalse(jobs.WatcherVisible, "and is gone when Jack comes near"); Assert.IsTrue(MissionState.Has("silas_seen_m01"));
+            StringAssert.Contains("tall man", dir.Hud.BarkText);
+            // muttering
+            MissionNpc.QuietUntil = 0f; dir.TeleportPlayer(new Vector3(-8f, 0.02f, -18f), 0f); yield return Wait(0.3f);
+            jobs.MutterNow(); yield return null; yield return null;
+            Assert.IsNotNull(jobs.LastMutter); StringAssert.StartsWith("Jack: ", dir.Hud.BarkText);
+        }
+
+        // ------------------------------------------------------------------ stage C (owner, 2026-12-15): day and night, dust, stealth, music
+        [UnityTest]
+        public IEnumerator NightAndDustChangeTheLightAndShortenHowFarMenSee()
+        {
+            yield return Load();
+            var day = DayCycle.Instance; Assert.IsNotNull(day); var sun = RenderSettings.sun; var a = dir.Outlaws[0];
+            day.TimeOfDay = 0.5f; yield return null; yield return null;
+            Assert.Less(DayCycle.Night, 0.05f); Assert.AreEqual(1f, DayCycle.Sight, 0.05f);
+            float noonLight = sun.intensity, noonRange = a.NoticeRangeNow(dir), noonFog = RenderSettings.fogDensity; Color noonAmbient = RenderSettings.ambientSkyColor;
+            GameObject lamp = GameObject.Find("PorchLamp"); Assert.IsFalse(lamp.GetComponent<Light>().enabled, "lamps are out by day");
+            day.TimeOfDay = 0.0f; yield return null; yield return null;
+            Assert.Greater(DayCycle.Night, 0.95f, "midnight");
+            Assert.Less(sun.intensity, noonLight * 0.3f, "moonlight, not sunlight"); Assert.Less(RenderSettings.ambientSkyColor.r, noonAmbient.r * 0.4f);
+            Assert.Greater(sun.intensity, 0.2f, "but still light enough to play by");
+            Assert.IsTrue(lamp.GetComponent<Light>().enabled, "lamps lit on the porches");
+            Material pane = null; foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)) if (r.name.StartsWith("Window")) { pane = r.sharedMaterial; break; }
+            Assert.Greater(pane.GetColor("_EmissionColor").r, 0.8f, "windows glow");
+            Assert.AreEqual(0.6f, DayCycle.Sight, 0.03f); Assert.Less(a.NoticeRangeNow(dir), noonRange * 0.65f, "men see less in the dark");
+            day.TimeOfDay = 0.5f; yield return null;
+            day.StartStorm(60f);
+            float end = Time.realtimeSinceStartup + 14f; while (DayCycle.Storm < 0.35f && Time.realtimeSinceStartup < end) yield return null;
+            StringAssert.Contains("Dust", dir.Hud.BarkText, "Jack is told as it arrives");
+            end = Time.realtimeSinceStartup + 14f; while (DayCycle.Storm < 0.95f && Time.realtimeSinceStartup < end) yield return null;
+            Assert.Greater(DayCycle.Storm, 0.95f, "the dust comes in over a few seconds");
+            Assert.Greater(RenderSettings.fogDensity, noonFog * 4f, "and swallows the distance");
+            Assert.Less(a.NoticeRangeNow(dir), noonRange * 0.5f);
+            Assert.IsTrue(GameObject.Find("DustStorm").GetComponent<ParticleSystem>().isPlaying);
+            day.EndStorm(); end = Time.realtimeSinceStartup + 14f; while (DayCycle.Storm > 0.02f && Time.realtimeSinceStartup < end) yield return null;
+            Assert.Less(DayCycle.Storm, 0.02f); Assert.AreEqual(noonRange, a.NoticeRangeNow(dir), 0.3f, "and clears");
+        }
+
+        [UnityTest]
+        public IEnumerator StealthMenSeeOnlyInFrontOfThemBushesHideJackAndAStoneDrawsThemOff()
+        {
+            yield return Load();
+            var a = dir.Outlaws[0]; var cone = a.GetComponentInChildren<VisionCone>(); Assert.IsNotNull(cone);
+            Vector3 fwd = a.transform.forward; fwd.y = 0f; fwd.Normalize();
+            // behind his back, standing, five metres off: he does not know Jack is there. (Before: anybody within nine metres was noticed, whichever way the man faced.)
+            dir.TeleportPlayer(a.transform.position - fwd * 5f, 0f); yield return Wait(0.5f);
+            Assert.AreEqual(Awareness.Idle, a.State, "a man cannot see behind himself");
+            Assert.IsFalse(cone.Visible, "the cone is only drawn for a man who is creeping");
+            Duck(true); yield return Wait(0.5f);
+            Assert.IsTrue(cone.Visible, "crouched: what he can see is drawn on the ground"); Assert.AreEqual(a.NoticeRangeNow(dir), cone.Range, 0.3f);
+            Assert.Less(Vector3.Angle(cone.transform.forward, fwd), 5f, "pointing the way he faces");
+            Duck(false);
+            // in front of him at the same distance he sees Jack at once
+            dir.TeleportPlayer(a.transform.position + fwd * 5f, 0f); yield return Wait(0.5f);
+            Assert.AreEqual(Awareness.Suspicious, a.State, "in front of him is another matter");
+            // a bush
+            dir.TeleportPlayer(new Vector3(-8f, 0.02f, -18f), 0f); yield return Wait(0.3f);
+            Vector3 bush = Vector3.zero; float best = 999f;
+            foreach (var mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None)) if (mf.name == "Bush" && !WorldLayout.InForest(mf.transform.position) && WorldLayout.HillHeight(mf.transform.position) < 0.1f) { float d = Vector3.Distance(mf.transform.position, new Vector3(30f, 0f, 40f)); if (d < best) { best = d; bush = mf.transform.position; } }
+            Assert.Less(best, 60f, "there is brush on the plain");
+            dir.TeleportPlayer(new Vector3(bush.x + 0.4f, 0.05f, bush.z), 0f); yield return Wait(0.5f);
+            Assert.IsFalse(dir.PlayerHidden, "standing in a bush hides nobody"); Assert.AreEqual("", dir.Hud.HiddenText);
+            float open = a.NoticeRangeNow(dir);
+            Duck(true); yield return Wait(0.6f);
+            Assert.IsTrue(dir.PlayerHidden, "down in the bush he is hidden"); Assert.AreEqual("HIDDEN", dir.Hud.HiddenText);
+            Assert.Less(a.NoticeRangeNow(dir), open * 0.1f);
+            Duck(false); yield return Wait(0.4f); Assert.IsFalse(dir.PlayerHidden);
+            // a stone
+            var b = dir.Outlaws[2]; Vector3 bf = b.transform.forward; bf.y = 0f; bf.Normalize();
+            dir.TeleportPlayer(b.transform.position - bf * 7f, 0f); yield return Wait(0.5f);
+            Assert.AreEqual(Awareness.Idle, b.State);
+            Vector3 b0 = b.transform.position, land = b.transform.position + Quaternion.Euler(0f, 90f, 0f) * bf * 7f;
+            dir.ThrowStoneAt(land); yield return Wait(0.2f);
+            Assert.IsTrue(b.Distracted, "he heard it"); StringAssert.Contains("What was that", dir.Hud.BarkText);
+            yield return Wait(2.5f);
+            Assert.Greater(Vector3.Distance(b.transform.position, b0), 1.5f, "and walks over to look"); Assert.Less(Vector3.Distance(b.transform.position, land), Vector3.Distance(b0, land) - 1.2f);
+            Assert.AreEqual(Awareness.Idle, b.State, "with no idea Jack is behind him"); Assert.IsFalse(MissionNpc.AreaAlert);
+            // and the button really throws one
+            int thrown = dir.StonesThrown; Object.FindFirstObjectByType<ExplorationControls>().QueueThrow();
+            float end = Time.realtimeSinceStartup + 4f; while (dir.LastStoneLanding == land && Time.realtimeSinceStartup < end) yield return null;
+            Assert.AreEqual(thrown + 1, dir.StonesThrown); Assert.Greater(Vector3.Distance(dir.LastStoneLanding, jack.position), 4f, "a real throw carries");
+        }
+
+        [UnityTest]
+        public IEnumerator AGuitarPlaysInTownAndStopsWhenGunsComeOut()
+        {
+            yield return Load();
+            var amb = Object.FindFirstObjectByType<Ambience>(); Assert.IsNotNull(amb);
+            yield return Wait(1.0f);
+            Assert.IsTrue(amb.MusicPlaying, "a tune from the saloon porch");
+            var src = GameObject.Find("SaloonMusic").GetComponent<AudioSource>(); Assert.AreEqual(1f, src.spatialBlend, "it comes from a place: it fades as Jack walks out of town"); Assert.Less(src.maxDistance, 70f);
+            foreach (var o in dir.AllOutlaws) o.AccuracyOverride = 0f;
+            MissionNpc.SetLethal(jack.position);
+            yield return Wait(2.5f);
+            Assert.IsFalse(amb.MusicPlaying, "nobody plays while men are shooting");
         }
     }
 }

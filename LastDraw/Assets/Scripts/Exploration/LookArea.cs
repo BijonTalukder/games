@@ -8,14 +8,15 @@ namespace LastDraw
     {
         private int pointerId = int.MinValue, secondId = int.MinValue;
         private Vector2 pending, p1, p2;
-        private float pinch;
+        private float pinch, pinchRaw, secondDownAt;
+        private const float PinchDeadZone = 55f, PinchHold = 0.12f;      // pixels of finger travel and seconds before a second finger counts as a pinch
 
         public bool Active => pointerId != int.MinValue;
 
         public void OnPointerDown(PointerEventData e)
         {
             if (!Active) { pointerId = e.pointerId; p1 = e.position; }
-            else if (secondId == int.MinValue && e.pointerId != pointerId) { secondId = e.pointerId; p2 = e.position; }   // second finger: pinch to zoom
+            else if (secondId == int.MinValue && e.pointerId != pointerId) { secondId = e.pointerId; p2 = e.position; pinchRaw = 0f; secondDownAt = Time.unscaledTime; }   // second finger: pinch to zoom
         }
 
         public void OnDrag(PointerEventData e)
@@ -24,7 +25,11 @@ namespace LastDraw
             {
                 float before = Vector2.Distance(p1, p2);
                 if (e.pointerId == pointerId) p1 = e.position; else p2 = e.position;
-                pinch += Vector2.Distance(p1, p2) - before;      // fingers apart = zoom in
+                float d = Vector2.Distance(p1, p2) - before;       // fingers apart = zoom in
+                // found on the phone (2026-12-15): a finger that brushed the screen beside JUMP or FIRE started a "pinch" and the view lurched.
+                // So the first 55 px and the first 0.12 s are ignored; after that the gesture is clearly meant.
+                bool was = Mathf.Abs(pinchRaw) > PinchDeadZone; pinchRaw += d;
+                if (was && Time.unscaledTime - secondDownAt > PinchHold) pinch += d;
                 return;
             }
             if (e.pointerId != pointerId) return;

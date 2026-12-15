@@ -230,6 +230,8 @@ namespace LastDraw.Tests
                 ("07_bridge", WorldLayout.Bridge + new Vector3(-16f, 0, -3f), 80f), ("08_wagon", WorldLayout.Wagon + new Vector3(-7f, 0, -3f), 70f), ("09_camp", WorldLayout.Camp + new Vector3(16f, 0, -6f), -70f),
                 ("10_forest_edge", new Vector3(3f, 0, 118f), 10f), ("11_forest_path", new Vector3(9f, 0, 136f), 25f), ("12_burnt_tree", WorldLayout.BurntTree + new Vector3(-3f, 0, -8f), 20f),
                 ("13_well", WorldLayout.Well + new Vector3(7f, 0, -4f), -60f), ("14_graves", WorldLayout.Graves + new Vector3(5f, 0, -5f), -45f), ("15_path_before_bend", new Vector3(-30f, 0, 176f), -30f),
+                ("50_plain_grass", new Vector3(30f, 0f, 52f), -60f), ("51_telegraph_road", new Vector3(11f, 0f, 36f), -10f), ("52_outcrop_plain", new Vector3(-45f, 0f, 48f), 40f), ("53_farm_horse_crows", WorldLayout.Farm + new Vector3(2f, 0f, -16f), -25f),
+                ("54_lookout_from_below", WorldLayout.Hills[0].centre + new Vector3(30f, 0f, -6f), -80f), ("55_lookout_top_north", WorldLayout.Lookout + new Vector3(0f, 0.1f, -2f), 10f), ("56_lookout_top_east", WorldLayout.Lookout + new Vector3(-2f, 0.1f, 0f), 90f),
                 ("20_saloon_porch", new Vector3(-7f, 0, -10.5f), -90f), ("21_church_josiah", new Vector3(-6f, 0, 14.5f), 0f), ("22_smithy", new Vector3(10f, 0, 16.5f), 80f), ("23_sheriff_wall", new Vector3(-9.5f, 0, -1.5f), -90f),
                 ("24_store_hotel", new Vector3(0f, 0, 4f), 60f), ("25_camp_close", WorldLayout.Camp + new Vector3(9f, 0, -7f), -55f), ("26_tobias", WorldLayout.HunterBlind + new Vector3(-4.5f, 0, -4.5f), 45f),
                 ("16_ridge_gap", new Vector3(-37f, 0, 190f), -85f), ("17_house_yard", WorldLayout.HouseDoor + new Vector3(4f, 0, -1f), -85f), ("18_hunter_blind", WorldLayout.HunterBlind + new Vector3(-6f, 0, -6f), 45f),
@@ -251,6 +253,14 @@ namespace LastDraw.Tests
                   ctl.OverrideMove = new Vector2(0f, 1f); ctl.SetSprint(true); yield return Wait(1.8f); tpc.SetHeading(20f, 8f); yield return Wait(0.5f); yield return Snap(dir, "43_gallop");
                   ctl.OverrideMove = Vector2.zero; ctl.SetSprint(false); yield return Wait(2f); md.Dismount(); yield return Wait(0.3f);
               } }
+            // the face portrait and the shot, with the HUD drawn through the camera
+            { var cv = Object.FindFirstObjectByType<Canvas>(); cv.renderMode = RenderMode.ScreenSpaceCamera; cv.worldCamera = Camera.main; cv.planeDistance = 0.5f;
+              md.TeleportPlayer(new Vector3(2f, 0.02f, -14f), 0f); tpc.SetHeading(0f, 10f); yield return Wait(0.6f);
+              FaceCam.Flash(3f); yield return Wait(0.8f); yield return Snap(dir, "60_face_portrait");
+              var g = Object.FindFirstObjectByType<JackGun>(); tpc.Zoom = 1f; yield return Wait(0.9f); yield return Snap(dir, "61_aiming");
+              g.TryFire(); yield return null; yield return Snap(dir, "62_shot_flash"); yield return Wait(0.1f); yield return Snap(dir, "63_shot_after");
+              tpc.Zoom = 0f; g.StartReload(); yield return Wait(1.0f); yield return Snap(dir, "64_reloading"); yield return Wait(2.5f);
+              cv.renderMode = RenderMode.ScreenSpaceOverlay; MissionNpc.ClearAlert(); yield return Wait(0.2f); }
             // the HUD as the player sees it (crosshair, map, objective, FPS): draw the overlay canvas through the camera for these frames
             var canvas = Object.FindFirstObjectByType<Canvas>(); var cam0 = Camera.main;
             canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam0; canvas.planeDistance = 0.5f;

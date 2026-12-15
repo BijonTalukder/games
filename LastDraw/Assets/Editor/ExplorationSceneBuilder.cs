@@ -112,6 +112,17 @@ namespace LastDraw.Editor
             controls = new GameObject("ExplorationControls").AddComponent<ExplorationControls>();
             var mover = root.AddComponent<PlayerMover>();
             var gun = root.AddComponent<JackGun>(); WesternSceneBuilder.SetRef(gun, "controls", controls);
+            {   // the shot: flash, smoke, dust, blood and the sounds of a hit (duel VFX prefabs; Kenney impact samples, CC0)
+                var gso = new SerializedObject(gun);
+                foreach (var (field, prefab) in new[] { ("muzzleFx", "MuzzleFlash"), ("smokeFx", "GunSmoke"), ("bodyFx", "BodyImpact"), ("dirtFx", "DirtImpact") })
+                    gso.FindProperty(field).objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/VFX/" + prefab + ".prefab");
+                foreach (var (field, file) in new[] { ("hitBody", "impactSoft_heavy"), ("hitHead", "impactPunch_heavy"), ("hitWood", "impactWood_medium"), ("hammer", "impactMetal_light") })
+                {
+                    var arr = gso.FindProperty(field); arr.arraySize = 5;
+                    for (int i = 0; i < 5; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Impacts/" + file + "_00" + i + ".ogg");
+                }
+                gso.ApplyModifiedPropertiesWithoutUndo();
+            }
             WesternSceneBuilder.SetRef(mover, "controls", controls);
             var loco = root.AddComponent<ProceduralLocomotion>();
             WesternSceneBuilder.SetRef(loco, "animator", anim);
@@ -120,7 +131,17 @@ namespace LastDraw.Editor
             WesternSceneBuilder.SetRef(clips, "animator", anim); WesternSceneBuilder.SetFloat(clips, "runClipSpeed", RunClipSpeed);
             WesternSceneBuilder.SetRef(loco, "clips", clips); WesternSceneBuilder.SetBool(loco, "clipDriven", true);
             AttachRevolver(root, anim, clips);
-            WesternSceneBuilder.SetRef(root.AddComponent<Footsteps>(), "mover", mover);
+            var face = new GameObject("FaceCam").AddComponent<FaceCam>(); WesternSceneBuilder.SetRef(face, "subject", root.transform);
+            var steps = root.AddComponent<Footsteps>(); WesternSceneBuilder.SetRef(steps, "mover", mover);
+            {   // recorded footsteps (Kenney, CC0): the "snow" set is a dry crunch that reads as sand and grit
+                var fso = new SerializedObject(steps);
+                foreach (var (field, file) in new[] { ("sand", "snow"), ("grass", "grass"), ("wood", "wood") })
+                {
+                    var arr = fso.FindProperty(field); arr.arraySize = 5;
+                    for (int i = 0; i < 5; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Footsteps/footstep_" + file + "_00" + i + ".ogg");
+                }
+                fso.ApplyModifiedPropertiesWithoutUndo();
+            }
             return root;
         }
 
@@ -149,6 +170,7 @@ namespace LastDraw.Editor
             var walkAnim = root.AddComponent<LocomotionAnimator>();   // outlaws really walk and run when they come for Jack
             WesternSceneBuilder.SetRef(walkAnim, "animator", anim); WesternSceneBuilder.SetFloat(walkAnim, "runClipSpeed", RunClipSpeed);
             var npc = root.AddComponent<MissionNpc>(); npc.npcName = display; npc.isOutlaw = outlaw;
+            if (outlaw) { var cone = new GameObject("VisionCone").AddComponent<VisionCone>(); cone.transform.SetParent(root.transform, false); WesternSceneBuilder.SetRef(cone, "owner", npc); }
             return npc;
         }
 
@@ -355,6 +377,34 @@ namespace LastDraw.Editor
                 "Pinned to a crate with a knife: \"Sundays. Past the well, behind the rocks. Anybody at the Miller house, you ride for me the same hour. K.\"");
             WorldItem("sheriff_notice", "READ THE NOTICES", "read_sheriff_notice", new Vector3(-11.6f, 0.26f, -2.4f), 2.2f,
                 "A yellowed sheet behind the others: \"Inquest, 1872. Fire at the Miller ranch. Cause: ACCIDENT. Signed, T. Hale, Deputy.\" Through the dirty window a grey man sleeps at the desk beside a bottle. The star is still pinned to him.");
+            WorldItem("lookout", "LOOK OVER THE VALLEY", "saw_lookout", WorldLayout.Lookout + new Vector3(0.4f, 0f, 0.2f), 3.2f,
+                "From up here the valley is a map. North, the Hollis windmill, and beyond it the dark of the pines. West, a thread of camp smoke where the road has no signboard. East, the white scar of the dry river. And behind the pines, north-west, a wall of bare rock with nothing on any map behind it.");
+            // Widow Hart's letter (only once she has given it to him)
+            var letter = WorldItem("widow_letter", "LEAVE THE WIDOW'S LETTER", "jobdone_martha", WorldLayout.Graves + new Vector3(-1.4f, 0f, 0.4f), 2.4f,
+                "You set the letter against Ruth Miller's cross and put a stone on it. The wax seal is cracked with age. You do not read it. Whatever one woman waited twenty-two years to tell another is theirs.", true);
+            letter.requires = "job_martha";
+            WorldItem("tracks", "LOOK AT THE TRACKS", "saw_silas_tracks", WorldLayout.Crossroads + new Vector3(-2.6f, 0f, 2.2f), 2.2f,
+                "Boot prints beside the signpost, deep at the heel: a tall man in town boots who stood here a long time and did not care who saw. He was facing the north road. He was waiting for somebody to take it.");
+            // the eight keepsakes of the Miller family
+            (string id, string label, Vector3 pos, string line)[] relics =
+            {
+                ("tin", "PICK UP THE TIN", WorldLayout.Farm + new Vector3(13.4f, 0f, 7.6f), "Pa's tobacco tin, scorched black. He traded Hollis a day's fencing for the tobacco in it and they smoked it on this hearth."),
+                ("marbles", "PICK UP THE MARBLES", WorldLayout.Bridge + new Vector3(4.5f, 0f, -3.2f), "Five clay marbles in the gravel under the bridge. Daniel's. He cried for an hour when the bag split and would not say where."),
+                ("thimble", "PICK UP THE THIMBLE", WorldLayout.Well + new Vector3(-1.9f, 0f, 1.0f), "A brass thimble by the well, green with weather. Ma's. She wore it on a string so she would not lose it. She lost it."),
+                ("spur", "PICK UP THE SPUR", WorldLayout.Lookout + new Vector3(2.4f, 0f, 1.6f), "One spur, the rowel bent. Yours. You threw it off this hill the day Kane gave you your first pair of his."),
+                ("ribbon", "PICK UP THE RIBBON", WorldLayout.House + new Vector3(12.0f, 0f, 3.4f), "A blue ribbon tied to the fence, faded nearly white. Ma tied it there so Pa could find the gate in the dark."),
+                ("knife", "PICK UP THE KNIFE", WorldLayout.BurntTree + new Vector3(-2.0f, 0f, 1.8f), "A boy's pocket knife in the ash, the blade snapped. The same one that cut J.M. and D.M. into the windmill."),
+                ("button", "PICK UP THE BUTTON", WorldLayout.Hills[2].centre + new Vector3(1.5f, WorldLayout.Hills[2].height, 0.8f), "A horn button off a good coat. Not Pa's. Somebody stood on this hill that night and watched the house burn."),
+                ("page", "PICK UP THE PAGE", WorldLayout.HunterBlind + new Vector3(2.6f, 0f, -1.2f), "A page from a family Bible, births written in the margin: Jack, 1853. Daniel, 1860. Under them, in another hand and newer ink: \"both living\"."),
+            };
+            var relicMat = WesternAssets.Lit("Relic_Glint", null, null, new Color(0.95f, 0.78f, 0.30f), 0.85f, 0.6f);
+            foreach (var r in relics)
+            {
+                var it = WorldItem("relic_" + r.id, r.label, "relic_" + r.id, r.pos, 1.9f, r.line, true); it.keepsake = true;
+                var glint = GameObject.CreatePrimitive(PrimitiveType.Cube); glint.name = "Glint"; Object.DestroyImmediate(glint.GetComponent<Collider>());
+                glint.transform.SetParent(it.transform, false); glint.transform.localPosition = new Vector3(0f, 0.09f, 0f); glint.transform.localScale = new Vector3(0.16f, 0.1f, 0.12f); glint.transform.localRotation = Quaternion.Euler(0f, 35f, 12f);
+                glint.GetComponent<Renderer>().sharedMaterial = relicMat;
+            }
             WorldItem("swing", "TOUCH THE SWING", "saw_swing", WorldLayout.House + new Vector3(10.6f, 0f, -8.2f), 2.0f,
                 "One rope has rotted through. Daniel went so high on this he swore he could see the town. You told him he was lying. He wasn't.", true);
         }
@@ -382,16 +432,22 @@ namespace LastDraw.Editor
             Vector3 camp = WorldLayout.Camp;
             Vector3 SeatYaw(Vector3 seat) => new Vector3(0f, Mathf.Atan2(camp.x - seat.x, camp.z - seat.z) * Mathf.Rad2Deg, 0f);
             Vector3 s1 = camp + new Vector3(2.3f, 0f, 0.6f), s2 = camp + new Vector3(-1.6f, 0f, 2.0f);
-            Extra("Outlaw_CampA", "Outlaw", "Rider3", "Outlaw", s1, SeatYaw(s1).y, "Camp", 1.0f).sits = true;
-            Extra("Outlaw_CampB", "Kane's man", "Rider4", "Outlaw2", s2, SeatYaw(s2).y, "Camp", 1.04f).sits = true;
-            Extra("Outlaw_CampGuard", "Outlaw", "Outlaw3", "Outlaw3", camp + new Vector3(7.5f, 0f, -2.5f), 100f, "Camp", 1.0f);
+            var ca = Extra("Outlaw_CampA", "Outlaw", "Rider3", "Outlaw", s1, SeatYaw(s1).y, "Camp", 1.0f); ca.sits = true;
+            var cb = Extra("Outlaw_CampB", "Kane's man", "Rider4", "Outlaw2", s2, SeatYaw(s2).y, "Camp", 1.04f); cb.sits = true;
+            var cg = Extra("Outlaw_CampGuard", "Outlaw", "Outlaw3", "Outlaw3", camp + new Vector3(7.5f, 0f, -2.5f), 100f, "Camp", 1.0f);
             BuildCitizens(ctrl);
             BuildWorldItems();
             // horses: two at the rails in town (Bram lets Jack take one), one at the camp that belongs to Kane's men
             var hc = BuildHorseController();
             BuildHorse("Bess", new Vector3(7.5f, 0.02f, -6.6f), 90f, hc, new Color(0.45f, 0.29f, 0.17f), new Color(0.10f, 0.08f, 0.07f));
             BuildHorse("Dusty", new Vector3(7.5f, 0.02f, 7.5f), 90f, hc, new Color(0.62f, 0.52f, 0.38f), new Color(0.82f, 0.78f, 0.68f));
-            BuildHorse("Ghost", WorldLayout.Camp + new Vector3(10.4f, 0f, -8.2f), 220f, hc, new Color(0.80f, 0.79f, 0.76f), new Color(0.55f, 0.55f, 0.55f));
+            BuildHorse("Rusty", WorldLayout.Farm + new Vector3(-9f, 0f, -6f), 130f, hc, new Color(0.52f, 0.27f, 0.14f), new Color(0.30f, 0.16f, 0.09f));   // left behind at the burned farm, half wild
+            // Kane's men have horses too: the camp's at the hitching rail, the road riders' tied by the crossroads sign. On foot they cannot catch a rider; mounted they can.
+            cg.horse = BuildHorse("Ghost", WorldLayout.Camp + new Vector3(10.4f, 0f, -8.2f), 220f, hc, new Color(0.80f, 0.79f, 0.76f), new Color(0.55f, 0.55f, 0.55f));
+            ca.horse = BuildHorse("Smoke", WorldLayout.Camp + new Vector3(12.6f, 0f, -5.6f), 215f, hc, new Color(0.30f, 0.28f, 0.27f), new Color(0.08f, 0.08f, 0.08f));
+            cb.horse = BuildHorse("Penny", WorldLayout.Camp + new Vector3(8.2f, 0f, -10.6f), 225f, hc, new Color(0.60f, 0.36f, 0.18f), new Color(0.20f, 0.12f, 0.07f));
+            r1.horse = BuildHorse("Rook", WorldLayout.Crossroads + new Vector3(6.5f, 0f, 5.5f), -150f, hc, new Color(0.16f, 0.13f, 0.12f), new Color(0.05f, 0.05f, 0.05f));
+            r2.horse = BuildHorse("Sorrel", WorldLayout.Crossroads + new Vector3(8.8f, 0f, 2.6f), -130f, hc, new Color(0.56f, 0.30f, 0.16f), new Color(0.78f, 0.62f, 0.40f));
 
             var hudGo = new GameObject("MissionHud"); hudGo.transform.SetParent(canvas.transform, false);
             hudGo.SetActive(false);
@@ -419,12 +475,39 @@ namespace LastDraw.Editor
             var map = new GameObject("MissionMap").AddComponent<MissionMap>();
             map.Setup(WesternAssets.RoundedSprite(), WesternAssets.CircleFill(), jack.transform, Environment.HouseCollider, silas, all.ToArray());
 
+            // the clock and the weather: sun, lamps on the porches after dark, the dust that blows in
+            var day = new GameObject("DayCycle").AddComponent<DayCycle>(); WesternSceneBuilder.SetRef(day, "sun", RenderSettings.sun);
+            Vector3[] lampAt = { new Vector3(-12.6f, 2.9f, -9.5f), new Vector3(-12.6f, 2.9f, -1f), new Vector3(-12.6f, 2.9f, 8f), new Vector3(12.6f, 2.9f, 0.5f), new Vector3(12.6f, 2.9f, 9.5f), new Vector3(-3.5f, 2.9f, 19.4f) };
+            var dso = new SerializedObject(day); var lampArr = dso.FindProperty("lamps"); lampArr.arraySize = lampAt.Length;
+            for (int i = 0; i < lampAt.Length; i++)
+            {
+                var lg = new GameObject("PorchLamp", typeof(Light)); lg.transform.SetParent(day.transform, false); lg.transform.position = lampAt[i];
+                var l = lg.GetComponent<Light>(); l.type = LightType.Point; l.color = new Color(1f, 0.72f, 0.4f); l.range = 10f; l.intensity = 3.2f; l.shadows = LightShadows.None; l.enabled = false;
+                lampArr.GetArrayElementAtIndex(i).objectReferenceValue = l;
+            }
+            var dustGo = new GameObject("DustStorm"); dustGo.transform.SetParent(day.transform, false);
+            var dps = dustGo.AddComponent<ParticleSystem>(); dps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var dm = dps.main; dm.loop = true; dm.playOnAwake = false; dm.startLifetime = 2.4f; dm.startSpeed = 0f; dm.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f); dm.maxParticles = 700;
+            dm.simulationSpace = ParticleSystemSimulationSpace.World; dm.startColor = new Color(0.92f, 0.78f, 0.55f, 0.42f);
+            var de = dps.emission; de.rateOverTime = 0f;
+            var dsh = dps.shape; dsh.shapeType = ParticleSystemShapeType.Box; dsh.scale = new Vector3(2f, 7f, 44f);
+            var dv = dps.velocityOverLifetime; dv.enabled = true; dv.space = ParticleSystemSimulationSpace.World; dv.x = new ParticleSystem.MinMaxCurve(11f, 17f); dv.y = new ParticleSystem.MinMaxCurve(-0.6f, 0.9f); dv.z = new ParticleSystem.MinMaxCurve(-1.5f, 1.5f);
+            var dr = dustGo.GetComponent<ParticleSystemRenderer>(); dr.sharedMaterial = WesternAssets.Particle("VFX_Alpha", WesternAssets.SoftCircle(), false); dr.renderMode = ParticleSystemRenderMode.Stretch; dr.lengthScale = 5f; dr.velocityScale = 0.03f; dr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            dso.FindProperty("dust").objectReferenceValue = dps; dso.ApplyModifiedPropertiesWithoutUndo();
+
             var amb = new GameObject("Ambience").AddComponent<Ambience>();
             WesternSceneBuilder.SetRef(amb, "listener", jack.transform); WesternSceneBuilder.SetRef(amb, "fire", Environment.CampFire);
             // frame rate: the existing PerfProbe already shows it at the top and logs "[FPS]" to logcat
 
             BuildInterior(out var interiorSpawn, out var interactables);
             var dirGo = new GameObject("MissionDirector"); var dir = dirGo.AddComponent<MissionDirector>();
+            // jobs, keepsakes, notoriety, and Silas watching from the hills (a figure only, no MissionNpc, so he cannot be talked to or shot)
+            var jobs = dirGo.AddComponent<MissionJobs>();
+            var watcher = new GameObject("SilasWatcher"); watcher.transform.position = WorldLayout.Hills[2].centre + Vector3.up * WorldLayout.Hills[2].height;
+            var wm = CastKit.Spawn("Silas", "Silas", new Color(0.97f, 0.96f, 0.98f), watcher.transform, "Model", false); wm.transform.localScale = Vector3.one * 1.08f;
+            var wa = wm.GetComponent<Animator>() ?? wm.AddComponent<Animator>(); wa.runtimeAnimatorController = ctrl; wa.applyRootMotion = false;
+            WesternSceneBuilder.SetRef(jobs, "watcher", watcher.transform);
+
             WesternSceneBuilder.SetRef(dir, "player", jack.transform);
             WesternSceneBuilder.SetRef(dir, "hud", hud);
             WesternSceneBuilder.SetRef(dir, "houseCollider", Environment.HouseCollider);
@@ -615,6 +698,14 @@ namespace LastDraw.Editor
             var shootState = upper.AddState("Shoot"); shootState.motion = shoot; shootState.writeDefaultValues = true;
             var fire = upper.AddAnyStateTransition(shootState); fire.hasExitTime = false; fire.duration = 0.04f; fire.canTransitionToSelf = true; fire.AddCondition(AnimatorConditionMode.If, 0, "Shoot");
             var back = shootState.AddTransition(aimState); back.hasExitTime = true; back.exitTime = 0.6f; back.duration = 0.15f;
+            var reloadClip = CharacterImporter.MixamoClip("M_Reload");
+            if (reloadClip != null)
+            {
+                ctrl.AddParameter("Reload", AnimatorControllerParameterType.Trigger);
+                var reloadState = upper.AddState("Reload"); reloadState.motion = reloadClip; reloadState.writeDefaultValues = true;
+                var toReload = upper.AddAnyStateTransition(reloadState); toReload.hasExitTime = false; toReload.duration = 0.12f; toReload.canTransitionToSelf = false; toReload.AddCondition(AnimatorConditionMode.If, 0, "Reload");
+                var done = reloadState.AddTransition(aimState); done.hasExitTime = true; done.exitTime = 0.92f; done.duration = 0.15f;
+            }
             ctrl.AddLayer(new AnimatorControllerLayer { name = "UpperBody", stateMachine = upper, avatarMask = mask, defaultWeight = 0f, blendingMode = AnimatorLayerBlendingMode.Override });
         }
 
@@ -677,6 +768,15 @@ namespace LastDraw.Editor
             var chi = ch.gameObject.AddComponent<Image>(); chi.sprite = WesternAssets.CircleRing(); chi.color = new Color(1f, 1f, 1f, 0.55f); chi.raycastTarget = false;
             var chd = Rect("Dot", ch, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(5f, 5f), new Vector2(0.5f, 0.5f));
             var chdi = chd.gameObject.AddComponent<Image>(); chdi.sprite = WesternAssets.CircleFill(); chdi.color = new Color(1f, 0.95f, 0.8f, 0.9f); chdi.raycastTarget = false;
+            var ticks = new RectTransform[4];
+            for (int i = 0; i < 4; i++)
+            {
+                float ang = 45f + i * 90f; var tk = Rect("HitTick" + i, canvas.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Quaternion.Euler(0, 0, ang) * new Vector2(22f, 0f), new Vector2(18f, 5f), new Vector2(0.5f, 0.5f));
+                tk.localRotation = Quaternion.Euler(0f, 0f, ang); var ti = tk.gameObject.AddComponent<Image>(); ti.color = Color.white; ti.raycastTarget = false; tk.gameObject.SetActive(false); ticks[i] = tk;
+            }
+            var fb = ch.gameObject.AddComponent<CrosshairFeedback>(); WesternSceneBuilder.SetRef(fb, "ring", chi); WesternSceneBuilder.SetRef(fb, "dot", chdi);
+            { var fso = new SerializedObject(fb); var arr = fso.FindProperty("ticks"); arr.arraySize = 4; for (int i = 0; i < 4; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = ticks[i]; fso.ApplyModifiedPropertiesWithoutUndo(); }
+            var jg = Object.FindFirstObjectByType<JackGun>(); if (jg != null) WesternSceneBuilder.SetRef(jg, "crosshair", fb);
 
             WesternSceneBuilder.SetRef(controls, "joystick", joystick);
             WesternSceneBuilder.SetRef(controls, "lookArea", look);
@@ -705,11 +805,16 @@ namespace LastDraw.Editor
             Button("SprintButton", ExplorationButton.Kind.Sprint, new Vector2(-330f, 70f), 172f, new Color(0.22f, 0.14f, 0.04f, 0.7f), new Color(1f, 0.8f, 0.4f, 1f), WesternAssets.SprintIcon(), "SPRINT");
             Button("FireButton", ExplorationButton.Kind.Fire, new Vector2(-330f, 280f), 190f, new Color(0.28f, 0.05f, 0.05f, 0.7f), new Color(1f, 0.45f, 0.35f, 1f), WesternAssets.CrosshairIcon(), "FIRE");
             Button("AutoRunButton", ExplorationButton.Kind.AutoRun, new Vector2(-545f, 70f), 150f, new Color(0.10f, 0.18f, 0.08f, 0.7f), new Color(0.65f, 0.95f, 0.55f, 1f), WesternAssets.SprintIcon(), "AUTO RUN");
+            Button("AimButton", ExplorationButton.Kind.Aim, new Vector2(-545f, 250f), 150f, new Color(0.20f, 0.08f, 0.16f, 0.7f), new Color(1f, 0.6f, 0.85f, 1f), WesternAssets.CrosshairIcon(), "AIM");
+            Button("ReloadButton", ExplorationButton.Kind.Reload, new Vector2(-545f, 420f), 130f, new Color(0.16f, 0.14f, 0.06f, 0.7f), new Color(1f, 0.9f, 0.5f, 1f), WesternAssets.CrosshairIcon(), "RELOAD");
+            var ammo = Label("AmmoLabel", canvas.transform, "6 / 6", 34, new Vector2(1, 0), new Vector2(-330f, 412f), new Vector2(260, 44), TextAlignmentOptions.Center, new Color(1f, 0.93f, 0.7f)); ammo.fontStyle = FontStyles.Bold;
+            { var jg0 = Object.FindFirstObjectByType<JackGun>(); if (jg0 != null) { var holder = ammo.gameObject.AddComponent<AmmoLabelLink>(); WesternSceneBuilder.SetRef(holder, "gun", jg0); WesternSceneBuilder.SetRef(holder, "label", ammo); } }
+            Button("ThrowButton", ExplorationButton.Kind.Throw, new Vector2(-95f, 520f), 130f, new Color(0.14f, 0.12f, 0.10f, 0.7f), new Color(0.85f, 0.8f, 0.7f, 1f), WesternAssets.JumpIcon(), "STONE");
             Button("DuckButton", ExplorationButton.Kind.Duck, new Vector2(-95f, 320f), 172f, new Color(0.05f, 0.12f, 0.2f, 0.65f), new Color(0.55f, 0.8f, 1f, 1f), WesternAssets.DuckIcon(), "DUCK");
 
             // header, controls hint, duel demo shortcut, credits
             var title = Label("Title", canvas.transform, "DUST CREEK", 54, new Vector2(0, 1), new Vector2(330, -70), new Vector2(480, 80), TextAlignmentOptions.MidlineLeft, new Color(1f, 0.92f, 0.75f)); title.fontStyle = FontStyles.Bold;
-            Label("Hint", canvas.transform, "Left thumb: move   ·   Right thumb: look   ·   Pinch right side: zoom and aim", 28, new Vector2(0, 1), new Vector2(420, -125), new Vector2(660, 44), TextAlignmentOptions.MidlineLeft, new Color(1f, 0.92f, 0.75f, 0.8f));
+            Label("Hint", canvas.transform, "Left thumb: move   ·   Right thumb: look", 28, new Vector2(0, 1), new Vector2(420, -125), new Vector2(660, 44), TextAlignmentOptions.MidlineLeft, new Color(1f, 0.92f, 0.75f, 0.8f));
             var duel = Rect("DuelDemoButton", canvas.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-70, -40), new Vector2(300, 80), new Vector2(1, 1));
             Img(duel, WesternAssets.RoundedSprite(), new Color(0.25f, 0.17f, 0.08f, 0.85f), true).type = Image.Type.Sliced;
             duel.gameObject.AddComponent<Button>().targetGraphic = duel.GetComponent<Image>();

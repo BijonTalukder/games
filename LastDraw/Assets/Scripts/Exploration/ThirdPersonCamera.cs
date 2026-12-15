@@ -25,9 +25,17 @@ namespace LastDraw
         [SerializeField, Min(0.5f)] private float zoomDistance = 1.7f;       // pinch zoom: camera comes in over the shoulder...
         [SerializeField, Range(10f, 60f)] private float zoomFov = 24f;          // ...and the lens narrows, so faces, signs and far targets can be read
         [SerializeField, Min(50f)] private float pinchPixels = 420f;           // finger travel for the full zoom
-        private float zoom, baseFov = -1f; private Camera cam;
-        /// <summary>0 = normal view, 1 = fully zoomed in.</summary>
-        public float Zoom { get => zoom; set => zoom = Mathf.Clamp01(value); }
+        private float zoom, zoomTarget, baseFov = -1f; private Camera cam;
+        /// <summary>0 = normal view, 1 = fully zoomed in. The view glides there; it never jumps.</summary>
+        public float Zoom { get => zoom; set { zoom = zoomTarget = Mathf.Clamp01(value); } }
+        public float ZoomTarget => zoomTarget;
+        /// <summary>AIM button: all the way in, or back out.</summary>
+        public void ToggleAim() { zoomTarget = zoomTarget > 0.5f ? 0f : 1f; }
+
+        private float kick, kickTarget, fovPunch;
+        /// <summary>Recoil: the view jumps up a little and settles back to exactly where it was. Degrees.</summary>
+        public void Kick(float degrees) { kickTarget = Mathf.Max(kickTarget, degrees); fovPunch = 1f; }
+        public float KickNow => kick;
 
         private float yaw = 0f;
         private float pitch = 14f;
@@ -57,7 +65,9 @@ namespace LastDraw
             if (target == null) return;
             if (controls != null)
             {
-                zoom = Mathf.Clamp01(zoom + controls.ConsumeZoom() / pinchPixels);
+                zoomTarget = Mathf.Clamp01(zoomTarget + controls.ConsumeZoom() / pinchPixels);
+                if (controls.ConsumeAim()) ToggleAim();
+                zoom = Mathf.MoveTowards(zoom, zoomTarget, Time.deltaTime * 3.2f);
                 Vector2 look = controls.ConsumeLook();
                 float sens = sensitivity * Mathf.Lerp(1f, 0.42f, zoom);     // finer aim when zoomed
                 yaw += look.x * sens;
@@ -70,10 +80,14 @@ namespace LastDraw
             if (!initialised) { smoothPivot = wantedPivot; currentDistance = DesiredDistance; initialised = true; }
             smoothPivot = Vector3.Lerp(smoothPivot, wantedPivot, 1f - Mathf.Exp(-followSharpness * Time.deltaTime));
 
-            Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+            // rises in about three frames, falls back over a quarter of a second
+            kick = kickTarget > kick ? Mathf.MoveTowards(kick, kickTarget, Time.deltaTime * 28f) : Mathf.MoveTowards(kick, 0f, Time.deltaTime * Mathf.Max(2.5f, kick * 6f));
+            if (kick >= kickTarget) kickTarget = 0f;
+            fovPunch = Mathf.MoveTowards(fovPunch, 0f, Time.deltaTime / 0.18f);
+            Quaternion rot = Quaternion.Euler(pitch - kick, yaw, 0f);
             Vector3 back = rot * Vector3.back;
             if (cam == null) cam = GetComponent<Camera>();
-            if (cam != null) { if (baseFov < 0f) baseFov = cam.fieldOfView; cam.fieldOfView = Mathf.Lerp(baseFov, zoomFov, zoom * zoom * (3f - 2f * zoom)); }
+            if (cam != null) { if (baseFov < 0f) baseFov = cam.fieldOfView; cam.fieldOfView = Mathf.Lerp(baseFov, zoomFov, zoom * zoom * (3f - 2f * zoom)) + fovPunch * 1.4f; }
             float distance = DesiredDistance;
             float allowed = distance;
             // nearest thing behind the pivot that is neither Jack nor the horse he sits on
@@ -82,6 +96,8 @@ namespace LastDraw
             {
                 var hit = hitBuffer[i];
                 if (hit.collider.transform.IsChildOf(target) || (Ignore != null && hit.collider.transform.IsChildOf(Ignore)) || target.IsChildOf(hit.collider.transform)) continue;
+                if (hit.collider.GetComponentInParent<CharacterController>() != null) continue;      // people and horses walking behind Jack never push the camera in (the view lurched whenever somebody passed)
+                if (hit.distance <= 0f) continue;        // something the pivot already touches (a muzzle flash, a porch post at his shoulder) is not a wall behind him
                 allowed = Mathf.Min(allowed, Mathf.Max(0.35f, hit.distance - collisionRadius * 0.5f));
             }
             float sharp = allowed < currentDistance ? pullInSharpness : releaseSharpness;

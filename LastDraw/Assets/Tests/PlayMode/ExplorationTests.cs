@@ -611,7 +611,7 @@ namespace LastDraw.Tests
         {
             yield return Load();
             var buttons = Object.FindObjectsByType<ExplorationButton>(FindObjectsSortMode.None);
-            Assert.AreEqual(5, buttons.Length, "SPRINT, JUMP, DUCK, (Mission 01) FIRE and AUTO RUN (owner asked for it on 2026-12-13)");
+            Assert.AreEqual(8, buttons.Length, "SPRINT, JUMP, DUCK, (Mission 01) FIRE, AUTO RUN, AIM, RELOAD and STONE (the last four asked for by the owner, 2026-12-13 and 15)");
             ExplorationButton Get(ExplorationButton.Kind k) { foreach (var b in buttons) if (b.ButtonKind == k) return b; return null; }
 
             var p = Pointer(0, Vector2.zero);
@@ -733,10 +733,11 @@ namespace LastDraw.Tests
             Vector3 d = mover.transform.position - a;
             Assert.Greater(d.z, 2f, "he keeps going the way the stick was pushed");
             Assert.Less(Mathf.Abs(d.x), 0.6f, "the camera did not pull him sideways");
-            // a clearly different stick direction is a new decision: it goes where that is on the screen now (camera looks east, stick left = north)
+            // 2026-12-15 (phone): turning the stick must turn Jack by exactly that much, from the direction he already had. No sudden swing to the camera.
+            // Stick up meant north; stick left is a quarter turn to the left of that: west. (Before, it re-read the camera and he swung round to north.)
             controls.OverrideMove = new Vector2(-0.9f, 0f); a = mover.transform.position; yield return Wait(1.0f);
             d = mover.transform.position - a;
-            Assert.Greater(d.z, 1.5f, "stick left with the camera looking east walks north"); Assert.Less(Mathf.Abs(d.x), 0.8f);
+            Assert.Less(d.x, -1.5f, "a quarter turn of the stick is a quarter turn of Jack"); Assert.Less(Mathf.Abs(d.z), 0.9f);
             controls.OverrideMove = Vector2.zero; yield return Wait(0.5f);
             controls.OverrideMove = new Vector2(0f, 0.9f);      // a new push reads the camera again
             a = mover.transform.position; yield return Wait(1.0f);
@@ -777,6 +778,14 @@ namespace LastDraw.Tests
             yield return Wait(2.0f);
             controls.OverrideMove = Vector2.zero;
             Assert.GreaterOrEqual(steps.Steps - still, 4, "a step per stride while running");
+            Assert.IsNotNull(steps.LastClip, "a recorded footstep was played");
+            StringAssert.Contains("footstep_snow", steps.LastClip.name, "dry sand in the street");
+            Assert.AreEqual(Footsteps.Surface.Sand, steps.LastSurface);
+            var cc2 = mover.GetComponent<CharacterController>();
+            cc2.enabled = false; mover.transform.position = new Vector3(-12.3f, 0.3f, -3f); cc2.enabled = true; yield return Wait(0.3f);
+            Assert.AreEqual(Footsteps.Surface.Wood, steps.Under(), "boards on the porch");
+            cc2.enabled = false; mover.transform.position = new Vector3(5f, 0.05f, 128f); cc2.enabled = true; yield return Wait(0.3f);
+            Assert.AreEqual(Footsteps.Surface.Grass, steps.Under(), "forest floor under the pines");
             Assert.LessOrEqual(steps.Steps - still, 16);
         }
 
@@ -800,6 +809,72 @@ namespace LastDraw.Tests
             controls.OverrideMove = Vector2.zero;
             ExplorationButton auto = null; foreach (var b in Object.FindObjectsByType<ExplorationButton>(FindObjectsSortMode.None)) if (b.ButtonKind == ExplorationButton.Kind.AutoRun) auto = b;
             Assert.IsNotNull(auto, "there is an AUTO RUN button");
+        }
+
+        [UnityTest]
+        public IEnumerator JumpingShootingAndZoomingNeverJerkTheView()
+        {
+            // owner, on the phone (2026-12-15): "when I jump the world suddenly swings round, and the same when I shoot"
+            yield return Load();
+            var cam = Camera.main; var gun = mover.GetComponent<JackGun>();
+            typeof(JackGun).GetField("cooldown", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(gun, 0.2f);
+            tpc.SetHeading(30f, 12f); yield return Wait(0.8f);
+            float worstTurn = 0f, worstMove = 0f, worstFov = 0f; string where = "";
+            Quaternion lastRot = cam.transform.rotation; Vector3 lastOff = cam.transform.position - mover.transform.position; float lastFov = cam.fieldOfView;
+            System.Action<string> sample = label =>
+            {
+                float turn = Quaternion.Angle(lastRot, cam.transform.rotation); Vector3 off = cam.transform.position - mover.transform.position;
+                float move = (off - lastOff).magnitude, fov = Mathf.Abs(cam.fieldOfView - lastFov);
+                if (turn > worstTurn) { worstTurn = turn; where = label; }
+                if (move > worstMove) { worstMove = move; where = label; }
+                worstFov = Mathf.Max(worstFov, fov);
+                lastRot = cam.transform.rotation; lastOff = off; lastFov = cam.fieldOfView;
+            };
+            IEnumerator Watch(float seconds, string label) { float e = Time.realtimeSinceStartup + seconds; while (Time.realtimeSinceStartup < e) { yield return null; sample(label); } }
+            controls.QueueJump(); yield return Watch(1.2f, "standing jump");
+            controls.OverrideMove = new Vector2(0f, 1f); yield return Watch(0.6f, "run");
+            controls.QueueJump(); yield return Watch(1.2f, "running jump");
+            for (int i = 0; i < 3; i++) { controls.QueueFire(); yield return Watch(0.5f, "shot while running " + i); }
+            yield return Watch(0.6f, "shot recoil settling");            // the last kick comes all the way back before anything else is judged
+            controls.OverrideMove = Vector2.zero; yield return Watch(0.5f, "stop");
+            for (int i = 0; i < 3; i++) { controls.QueueFire(); yield return Watch(0.5f, "shot standing " + i); }
+            yield return Watch(0.6f, "shot recoil settling");
+            Assert.GreaterOrEqual(gun.ShotsFired, 5);
+            controls.QueueAim(); yield return Watch(1.0f, "aim button in");
+            Assert.Greater(tpc.Zoom, 0.95f, "AIM zooms all the way in");
+            controls.QueueFire(); yield return Watch(1.1f, "shot zoomed");
+            controls.QueueAim(); yield return Watch(1.0f, "aim button out");
+            Assert.Less(tpc.Zoom, 0.05f);
+            Debug.Log("[VIEW] worst turn " + worstTurn.ToString("F2") + " deg, worst camera shift " + worstMove.ToString("F3") + " m, worst fov step " + worstFov.ToString("F2") + " at " + where);
+            // 2026-12-15, later: the owner asked for a shot with more punch, so a shot now kicks the view up by 1.3 degrees on purpose and lets it
+            // settle back. That is the only turn allowed: small, and never while jumping or running without a shot.
+            Assert.Less(worstTurn, 1.4f, "the view never swings by itself beyond the recoil of a shot (worst at: " + where + ")");
+            if (!where.StartsWith("shot")) Assert.Less(worstTurn, 0.2f, "outside a shot the view does not turn at all (worst at: " + where + ")");
+            Assert.AreEqual(0f, tpc.KickNow, 0.01f, "and the recoil has settled back to nothing");
+            Assert.AreEqual(12f, tpc.Pitch, 0.01f, "the aim itself was not moved by the recoil");
+            Assert.Less(worstMove, 0.25f, "the camera never lurches against Jack in one frame (worst at: " + where + ")");
+            Assert.Less(worstFov, 4f, "zoom glides");
+        }
+
+        [UnityTest]
+        public IEnumerator AStraySecondFingerIsNotAPinch()
+        {
+            yield return Load();
+            var look = Object.FindFirstObjectByType<LookArea>(); var es = UnityEngine.EventSystems.EventSystem.current;
+            UnityEngine.EventSystems.PointerEventData P(int id, Vector2 pos, Vector2 delta) => new UnityEngine.EventSystems.PointerEventData(es) { pointerId = id, position = pos, delta = delta };
+            look.OnPointerDown(P(1, new Vector2(1500, 400), Vector2.zero));
+            look.OnPointerDown(P(2, new Vector2(1700, 300), Vector2.zero));          // a second finger lands beside a button
+            look.OnDrag(P(2, new Vector2(1730, 290), new Vector2(30, -10)));         // and slides a little as it lifts
+            look.OnPointerUp(P(2, new Vector2(1730, 290), Vector2.zero));
+            Assert.AreEqual(0f, look.ConsumePinch(), "a brush of a second finger does not zoom");
+            yield return Wait(0.2f);
+            Assert.AreEqual(0f, tpc.Zoom);
+            // a real pinch: two fingers held, then moved well apart
+            look.OnPointerDown(P(2, new Vector2(1700, 300), Vector2.zero));
+            yield return Wait(0.2f);
+            for (int i = 1; i <= 12; i++) look.OnDrag(P(2, new Vector2(1700 + i * 30, 300), new Vector2(30, 0)));
+            Assert.Greater(look.ConsumePinch(), 150f, "a deliberate pinch still works");
+            look.OnPointerUp(P(2, Vector2.zero, Vector2.zero)); look.OnPointerUp(P(1, Vector2.zero, Vector2.zero));
         }
     }
 }

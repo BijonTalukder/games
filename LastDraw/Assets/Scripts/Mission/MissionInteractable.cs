@@ -13,6 +13,10 @@ namespace LastDraw
         public bool optional;
         /// <summary>Shown as something Jack remembers (warm flash).</summary>
         public bool memory;
+        /// <summary>Only offered once this story flag is set (a letter to deliver, for example).</summary>
+        public string requires = "";
+        /// <summary>One of the eight Miller keepsakes.</summary>
+        public bool keepsake;
         public float range = 1.4f;
         [TextArea] public string line;
         public bool Done { get; set; }

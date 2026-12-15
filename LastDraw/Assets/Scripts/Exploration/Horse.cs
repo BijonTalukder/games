@@ -21,6 +21,13 @@ namespace LastDraw
 
         public static readonly List<Horse> All = new List<Horse>();
         public bool Mounted => rider != null;
+        /// <summary>The rider is not Jack: somebody else steers with Drive().</summary>
+        public bool NpcRider { get; private set; }
+        private Vector3 aiDir; private float aiSpeed;
+        /// <summary>An outlaw swings up. He steers by calling Drive every frame.</summary>
+        public void MountNpc(Transform who) { Mount(who, null); NpcRider = true; aiSpeed = 0f; }
+        /// <summary>Ride this way at this speed (world direction; zero speed = rein in).</summary>
+        public void Drive(Vector3 worldDir, float speed) { worldDir.y = 0f; aiDir = worldDir.sqrMagnitude > 0.001f ? worldDir.normalized : Vector3.zero; aiSpeed = speed; }
         public float Speed { get; private set; }
         public Transform Seat => seat;
         public float GallopSpeed => gallopSpeed;
@@ -52,7 +59,7 @@ namespace LastDraw
                 calfL = riderAnim.GetBoneTransform(HumanBodyBones.LeftLowerLeg); calfR = riderAnim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
             }
         }
-        public void Dismount() { rider = null; controls = null; riderAnim = null; }
+        public void Dismount() { rider = null; controls = null; riderAnim = null; NpcRider = false; aiSpeed = 0f; }
 
         private void Update()
         {
@@ -60,7 +67,7 @@ namespace LastDraw
             if (Mounted && controls != null)
             {
                 Vector2 input = controls.Move; bool pushing = input.magnitude >= 0.01f;
-                if (pushing && (!wasPushing || Vector2.Angle(input, lockedInput) > 25f)) { lockedYaw = yawSource != null ? yawSource.eulerAngles.y : transform.eulerAngles.y; lockedInput = input; }
+                if (pushing && !wasPushing) { lockedYaw = yawSource != null ? yawSource.eulerAngles.y : transform.eulerAngles.y; lockedInput = input; }
                 wasPushing = pushing;
                 if (pushing)
                 {
@@ -70,6 +77,16 @@ namespace LastDraw
                     float full = controls.Sprint ? gallopSpeed : trotSpeed;
                     target = (input.magnitude < 0.55f ? walkSpeed * input.magnitude / 0.55f : full) * Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(40f, 150f, off));   // a horse slows to come about
                 }
+            }
+            else if (Mounted && NpcRider)
+            {
+                if (aiSpeed > 0.05f && aiDir != Vector3.zero)
+                {
+                    float off = Vector3.Angle(transform.forward, aiDir);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(aiDir), turnRate * dt);
+                    target = aiSpeed * Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(40f, 150f, off));
+                }
+                aiSpeed = 0f;       // must be asked for again next frame
             }
             else
             {

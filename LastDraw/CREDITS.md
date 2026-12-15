@@ -38,3 +38,6 @@ The in-game credits line (bottom of the screen) repeats the CC BY attributions a
 - **Trees, bushes, rocks, cliffs, roads, windmill, bridge, wagon, tents, well, graves, smithy, card table, posters**: generated in code for this game (`Assets/Editor/Wilderness.cs`, `TownLife.cs`). No third-party content.
 - **Wind, bird calls, fire crackle**: synthesised in code (`Assets/Scripts/Mission/Ambience.cs`). No audio files.
 - **Horse** ("Horse" by Quaternius, https://poly.pizza/m/qvTrSG9pZF): CC0 1.0. Converted from GLB to FBX with Blender (duplicate actions removed), recoloured per horse; saddle and blanket made for this game. Hoof sound synthesised in code.
+- **Footsteps** (Kenney "Impact Sounds" 1.0, https://kenney.nl/assets/impact-sounds): CC0. The snow, grass and wood sets are used for sand, forest floor and porch boards. Licence text kept in `Assets/Audio/Footsteps/Kenney_License.txt`.
+- **Grass, scrub patches, telegraph line, rock outcrops, cactus, crows, tumbleweed** (2026-12-15): generated in code for this game (`Assets/Editor/WorldDressing.cs`).
+- **Impact sounds** (body hit, head hit, wood, revolver hammer; Kenney "Impact Sounds", CC0): `Assets/Audio/Impacts`.

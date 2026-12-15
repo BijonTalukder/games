@@ -23,6 +23,7 @@
 | 14 light crowd characters (`Characters/Cast/Eli` ... `Rider4`) | `Tools/CharacterBuilder` light mode, MakeHuman / MPFB | CC0 | Mission 01 citizens and Kane's road and camp men | About 10–11k triangles, 5–6 materials, 13 face blendshapes each; modern MakeHuman clothes recoloured (short skirts, short sleeves) |
 | Valley meshes (`Art/Environment/Generated/*.asset`) | generated in `Editor/Wilderness.cs` | own work | pines, broadleaf trees, bushes, dead trees, rocks, road and path strips | low-poly, flat shaded |
 | `gen_road.png`, `gen_forestfloor.png` | generated | own work | road and forest floor | |
+| Footsteps (`Audio/Footsteps/*.ogg`, 20 files) | Kenney "Impact Sounds", kenney.nl/assets/impact-sounds | CC0 | Jack's steps: snow set = sand, grass set = forest, wood set = porches | recorded foley; the earlier synthesised steps did not sound real (owner, 2026-12-15) |
 | Horse (`Art/Animals/Horse/Horse.fbx`) | Quaternius, poly.pizza/m/qvTrSG9pZF | CC0 1.0 | three saddle horses (Bess, Dusty, Ghost) | 2,182 triangles, 50 bones, 13 clips (Idle, Walk, Gallop, Eating used); Jack rides with the chair-sitting Mixamo clip and spread legs, there is no real riding clip |
 
 ## Missing for the planned campaign

@@ -13,13 +13,15 @@ namespace LastDraw
         public static readonly HashSet<string> Dead = new HashSet<string>();             // outlaws killed so far
         public static readonly HashSet<string> DeadAtCheckpoint = new HashSet<string>(); // restored when Jack dies
         public static Vector3 HouseReturn; public static float HouseReturnYaw; public static bool HasHouseReturn;   // where the door is, for LEAVE HOUSE
+        /// <summary>0..100: how much of a gunman the valley takes Jack for. Shots and killings in town raise it, kindness lowers it.</summary>
+        public static float Notoriety;
         public static bool HasCheckpoint;
         public static Vector3 Checkpoint;
         public static float CheckpointYaw;
 
         public static void Reset()
         {
-            Stage = MissionStage.FindHouse; Flags.Clear(); Dead.Clear(); DeadAtCheckpoint.Clear(); HasCheckpoint = false; HasHouseReturn = false;
+            Stage = MissionStage.FindHouse; Notoriety = 0f; Flags.Clear(); Dead.Clear(); DeadAtCheckpoint.Clear(); HasCheckpoint = false; HasHouseReturn = false;
         }
         public static void SetFlag(string f) { Flags.Add(f); }
         public static bool Has(string f) => Flags.Contains(f);
