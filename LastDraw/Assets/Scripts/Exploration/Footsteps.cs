@@ -15,6 +15,8 @@ namespace LastDraw
         [SerializeField, Range(0f, 1f)] private float volume = 0.55f;
         private AudioSource source; private Transform footL, footR; private int lower = -1, lastClip = -1; private float lastStep;
         public int Steps { get; private set; }
+        /// <summary>A foot came down: where, on what, how fast he is going, and whether it was the left foot.</summary>
+        public event System.Action<Vector3, Surface, float, bool> StepTaken;
         public Surface LastSurface { get; private set; }
         public AudioClip LastClip { get; private set; }
 
@@ -52,6 +54,7 @@ namespace LastDraw
             source.pitch = Random.Range(0.92f, 1.08f);
             float v = mover.IsCrouched ? 0.18f : Mathf.Lerp(0.5f, 1f, Mathf.InverseLerp(1.5f, 6f, mover.PlanarSpeed));
             source.PlayOneShot(set[i], v * volume);
+            var foot = now == 0 ? footL : footR; StepTaken?.Invoke(new Vector3(foot.position.x, transform.position.y, foot.position.z), LastSurface, mover.PlanarSpeed, now == 0);
         }
     }
 }

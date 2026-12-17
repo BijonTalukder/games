@@ -30,6 +30,16 @@ namespace LastDraw
 
         /// <summary>Optional point the head turns towards (a person Jack is near); null = look ahead.</summary>
         public Transform LookTarget { get; set; }
+        private float lastYaw, yawRate, flinchT, flinchStrength = 1f, flinchSide = 1f, glanceT, glanceYaw, nextGlance = 6f;
+        /// <summary>Degrees of lean into the turn he is making (positive = to the right).</summary>
+        public float LeanNow { get; private set; }
+        /// <summary>0..1 while he is reeling from a hit.</summary>
+        public float FlinchNow => Mathf.Sin(Mathf.Clamp01(flinchT) * Mathf.PI);
+        public float GlanceWeight => glanceT > 0f ? Mathf.Sin(Mathf.Clamp01(glanceT / 1.4f) * Mathf.PI) : 0f;
+        /// <summary>A hit: the upper body is thrown back and to one side, and comes up again in about a third of a second.</summary>
+        public void Flinch(float strength = 1f) { flinchT = 1f; flinchStrength = Mathf.Clamp(strength, 0.4f, 1.6f); flinchSide = Random.value < 0.5f ? -1f : 1f; }
+        /// <summary>Standing about, he looks round now and then. (Tests: do it now.)</summary>
+        public void GlanceNow() { glanceT = 1.4f; glanceYaw = (Random.value < 0.5f ? -1f : 1f) * Random.Range(35f, 60f); }
         private float lookBlend;
         private Vector3 lookDirSmooth;
         private Transform head, neck;
@@ -107,6 +117,11 @@ namespace LastDraw
             if (head == null) return;
             Vector3 fwd = mover.transform.forward;
             Vector3 want = fwd; float target = 0f;
+            if (LookTarget == null && mover.PlanarSpeed < 0.1f && mover.IsGrounded)
+            {
+                if (glanceT <= 0f && Time.time > nextGlance) { GlanceNow(); nextGlance = Time.time + Random.Range(5f, 11f); }
+            }
+            if (glanceT > 0f) { glanceT -= dt; if (LookTarget == null) { want = Quaternion.AngleAxis(glanceYaw, Vector3.up) * fwd; target = headLookWeight * GlanceWeight; } }
             if (LookTarget != null)
             {
                 Vector3 d = LookTarget.position + Vector3.up * 1.55f - head.position;
@@ -153,7 +168,7 @@ namespace LastDraw
             bool byClip = ClipDriven;
             float proc = byClip ? 0f : 1f;                    // 1: synthesise the stride here, 0: the clips own it
             bool poseClips = byClip && clips.HasPoseClips;      // falling / crouch clips exist: no code-made tuck or squat
-            if (byClip) { clips.Weight = grounded ? 1f : 0f; clips.Grounded = grounded; clips.Crouched = mover.IsCrouched; }
+            if (byClip) { clips.Weight = grounded ? 1f : 0f; clips.Grounded = grounded; clips.Crouched = mover.IsCrouched || mover.Windup || mover.Landing; }
             float pose = poseClips ? 0f : 1f;
             float amp = swingDeg * moveBlend * (1f - airBlend) * proc;
             float kneeMax = Mathf.Lerp(34f, 105f, runBlend) * moveBlend * (1f - airBlend) * proc;
@@ -216,6 +231,18 @@ namespace LastDraw
             // lean into the run, hunch while ducking
             float lean = 20f * runBlend * moveBlend * proc + 18f * crouchBlend * pose;
             if (spine != null) spine.rotation = Quaternion.AngleAxis(lean * 0.6f, right) * spine.rotation;
+            // weight: a runner leans into a turn, and a man who is hit is thrown back
+            float yawNow = mover.transform.eulerAngles.y; float yr = Mathf.DeltaAngle(lastYaw, yawNow) / Mathf.Max(dt, 1e-4f); lastYaw = yawNow;
+            yawRate = Mathf.Lerp(yawRate, Mathf.Clamp(yr, -720f, 720f), 1f - Mathf.Exp(-12f * dt));
+            float leanTarget = grounded ? Mathf.Clamp(yawRate * 0.035f, -11f, 11f) * Mathf.InverseLerp(1.2f, 4f, speed) : 0f;
+            LeanNow = Mathf.Lerp(LeanNow, leanTarget, 1f - Mathf.Exp(-14f * dt));
+            if (spine != null && Mathf.Abs(LeanNow) > 0.05f) spine.rotation = Quaternion.AngleAxis(LeanNow, mover.transform.forward) * spine.rotation;
+            if (flinchT > 0f)
+            {
+                float k = FlinchNow * flinchStrength; flinchT -= dt / 0.38f;
+                if (spine != null) spine.rotation = Quaternion.AngleAxis(-15f * k, mover.transform.right) * Quaternion.AngleAxis(9f * k * flinchSide, mover.transform.forward) * spine.rotation;
+                if (head != null) head.rotation = Quaternion.AngleAxis(-9f * k, mover.transform.right) * head.rotation;
+            }
             if (chest != null) chest.rotation = Quaternion.AngleAxis(lean * 0.4f, right) * chest.rotation;
         }
     }

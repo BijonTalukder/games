@@ -84,6 +84,14 @@ namespace LastDraw
             return Vector3.Distance(ray.GetPoint(t), p);
         }
 
+        private void Start()
+        {
+            Prewarm(); Decals.Prewarm();
+            // the effect prefabs are instantiated once out of sight, so their first real use costs nothing in the frame of the first shot
+            foreach (var fx in new[] { muzzleFx, smokeFx, bodyFx, dirtFx }) if (fx != null) Fx(fx, Vector3.down * 500f, Quaternion.identity);
+            foreach (var set in new[] { hitBody, hitHead, hitWood, hammer }) if (set != null) foreach (var c in set) if (c != null) c.LoadAudioData();
+        }
+
         private void Update()
         {
             // zoomed in = taking aim: the revolver comes up and follows the crosshair, and Jack turns with it when he is standing
@@ -161,6 +169,8 @@ namespace LastDraw
                 // a miss lands somewhere: dust and splinters where it does
                 end = rh.point; Fx(dirtFx, rh.point + rh.normal * 0.05f, Quaternion.LookRotation(rh.normal)); ImpactsShown++;
                 Sound(hitWood, rh.point, 0.55f);
+                Decals.BulletHole(rh.point, rh.normal);
+                if (rh.rigidbody != null && !rh.rigidbody.isKinematic) rh.rigidbody.AddForceAtPosition(aim * Mathf.Clamp(rh.rigidbody.mass * 3f, 30f, 150f), rh.point, ForceMode.Impulse);      // loose things jump when they are shot
             }
             Tracer(muzzle, end, new Color(1f, 0.9f, 0.5f)); PlayShot(muzzle, 1f);
             MissionNpc.SetLethal();                                           // noise: everyone within earshot knows

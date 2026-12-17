@@ -20,5 +20,9 @@ namespace LastDraw
         public float range = 1.4f;
         [TextArea] public string line;
         public bool Done { get; set; }
+        /// <summary>A small glow that marks something Jack still has to find; it goes out when he has taken it.</summary>
+        [SerializeField] private GameObject glow;
+        public GameObject Glow { get => glow; set => glow = value; }
+        private void Update() { if (glow != null && glow.activeSelf == Done) glow.SetActive(!Done); }
     }
 }

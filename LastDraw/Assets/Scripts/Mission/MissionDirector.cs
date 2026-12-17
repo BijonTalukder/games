@@ -179,6 +179,7 @@ namespace LastDraw
             if (silas != null) silas.gameObject.SetActive(MissionState.Stage >= MissionStage.HouseFound);
         }
 
+        public float DebugHouseDistance => HouseDistance();
         private float HouseDistance()
         {
             if (houseCollider == null) return 999f;
@@ -241,6 +242,9 @@ namespace LastDraw
                 if (horse.Speed < 2.5f) hud.ShowPrompt("DISMOUNT", Dismount); else hud.HidePrompt();
                 return;
             }
+            // The door comes first: standing at the house, nothing else (a keepsake, a burnt tree, a horse) may hide the way in.
+            // (the bot, which plays like a player, got stuck in front of the door on "TOUCH THE BURNED TREE" until this was changed)
+            if (MissionState.Stage == MissionStage.FindHouse && HouseDistance() < interactRange + 1.6f) { hud.ShowPrompt("ENTER HOUSE", EnterHouse); return; }
             var npc = NearestTalkable();
             var cit = NearestCitizen(npc != null ? npc.FlatDistance : interactRange);
             if (cit != null) { hud.ShowPrompt("TALK", () => TalkTo(cit)); return; }
@@ -249,7 +253,7 @@ namespace LastDraw
             if (item != null) { hud.ShowPrompt(item.label, () => Interact(item)); return; }
             var ride = NearestHorse();
             if (ride != null) { hud.ShowPrompt("RIDE", () => MountHorse(ride)); return; }
-            if (MissionState.Stage == MissionStage.FindHouse && HouseDistance() < interactRange) { hud.ShowPrompt("ENTER HOUSE", EnterHouse); return; }
+            if (MissionState.Stage == MissionStage.FindHouse && HouseDistance() < interactRange + 1.6f) { hud.ShowPrompt("ENTER HOUSE", EnterHouse); return; }       // (the new porch keeps him 3.1 m off the wall: 3.2 left no margin)
             hud.HidePrompt();
             if (MissionState.Stage == MissionStage.HouseFound && silas != null && silas.gameObject.activeInHierarchy)
             {
@@ -637,10 +641,15 @@ namespace LastDraw
             hud.Bark("", "The street goes quiet. Checkpoint saved.", 3.5f);
         }
 
+        /// <summary>Back to full health (the owner's menu).</summary>
+        public void HealFull() { if (JackDead) return; JackHealth = MaxHealth; hud.SetHealth(1f); }
+
         public void DamageJack(float amount)
         {
             if (JackDead || Busy) return;
-            lastHurt = Time.time; FaceCam.Flash(1.8f); Haptics.Pulse(Mathf.RoundToInt(Mathf.Lerp(40f, 90f, amount / 20f)), 230);
+            if (amount > 0f && DevMenu.Invincible) return;                 // the owner's "cannot die" switch
+            lastHurt = Time.time; FaceCam.Flash(1.8f);
+            { var lc = player != null ? player.GetComponent<ProceduralLocomotion>() : null; if (lc != null) lc.Flinch(amount / 12f); } Haptics.Pulse(Mathf.RoundToInt(Mathf.Lerp(40f, 90f, amount / 20f)), 230);
             JackHealth = Mathf.Max(0f, JackHealth - amount);
             hud.SetHealth(JackHealth / MaxHealth); hud.Flash();
             if (player != null) { var fc = player.GetComponent<FaceController>(); if (fc != null) fc.Flash(FaceController.Mood.Fear, 0.9f); }

@@ -305,5 +305,33 @@ namespace LastDraw.Tests
             }
             tpc.enabled = true;
         }
+
+        /// <summary>The second half of Mission 01 for the walkthrough: inside the house (three finds), Silas waiting in town, the duel and its ending.</summary>
+        [UnityTest]
+        public IEnumerator CaptureWalkthroughEnd()
+        {
+            string dir = System.Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) { Assert.Ignore("CAPTURE_DIR not set"); yield break; }
+            dir = Path.Combine(dir, "walk"); Directory.CreateDirectory(dir);
+            Time.captureFramerate = 0; Time.timeScale = 1f; MissionState.Reset(); SceneManager.LoadScene("ExplorationScene"); yield return null; yield return null; InputGate.Clear();
+            var tpc = Object.FindFirstObjectByType<ThirdPersonCamera>(); var md = Object.FindFirstObjectByType<MissionDirector>();
+            IEnumerator Wait(float sec) { float e = Time.realtimeSinceStartup + sec; while (Time.realtimeSinceStartup < e) yield return null; }
+            // the door and inside
+            md.TeleportPlayer(WorldLayout.HouseDoor + new Vector3(4f, 0f, 0f), -90f); tpc.SetHeading(-90f, 8f); yield return Wait(1.0f); yield return Snap(dir, "10_house_door");
+            md.EnterHouse(); yield return Wait(0.6f); md.Hud.Continue(); yield return Wait(0.4f); tpc.SetHeading(0f, 10f); yield return Wait(0.5f); yield return Snap(dir, "11_inside_start");
+            MissionInteractable Find(string id) { foreach (var x in Object.FindObjectsByType<MissionInteractable>(FindObjectsSortMode.None)) if (x.id == id) return x; return null; }
+            int n = 12;
+            foreach (var id in new[] { "photo", "letter", "box" })
+            {
+                var it = Find(id); md.TeleportPlayer(it.transform.position, 0f); tpc.SetHeading(it.transform.position.x < 300f ? 70f : -60f, 18f); yield return Wait(0.7f);
+                yield return Snap(dir, n + "_inside_" + id); n++;
+                md.Interact(it); yield return Wait(0.3f); md.Hud.Continue(); yield return Wait(0.3f);
+            }
+            var exit = Find("exit"); md.TeleportPlayer(exit.transform.position, 0f); tpc.SetHeading(0f, 10f); yield return Wait(0.6f); yield return Snap(dir, "15_inside_exit");
+            md.Interact(exit); yield return Wait(0.8f);
+            // Silas at the end of the street
+            md.TeleportPlayer(new Vector3(1f, 0.02f, 3f), 0f); tpc.SetHeading(0f, 8f); yield return Wait(1.0f); yield return Snap(dir, "16_silas_waiting");
+            md.TeleportPlayer(new Vector3(1f, 0.02f, 11f), 0f); yield return Wait(0.6f); yield return Snap(dir, "17_silas_speaks");
+        }
     }
 }

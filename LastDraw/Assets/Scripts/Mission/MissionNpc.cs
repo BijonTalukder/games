@@ -338,7 +338,7 @@ namespace LastDraw
             Vector3 end = hit ? mark : mark + Vector3.up * Random.Range(-1.2f, 1.2f) + transform.right * Random.Range(-0.9f, 0.9f);
             if (Physics.Linecast(muzzle, mark, out var wall, ~0, QueryTriggerInteraction.Ignore) && !wall.transform.IsChildOf(dir.Player) && !wall.transform.IsChildOf(transform) && !dir.IsHisHorse(wall.transform)
                 && (cover == null || !wall.transform.IsChildOf(cover.transform)))
-            { hit = false; end = wall.point; LastShotBlocked = true; }
+            { hit = false; end = wall.point; LastShotBlocked = true; Decals.BulletHole(wall.point, wall.normal); }
             else LastShotBlocked = false;
             ShotsFired++;
             JackGun.Tracer(transform.position + Vector3.up * 1.4f, end, new Color(1f, 0.55f, 0.3f));

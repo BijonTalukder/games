@@ -40,7 +40,7 @@ namespace LastDraw.Editor
             Wilderness();
             TownLife();
             Dust();
-            foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = !t.GetComponent<ParticleSystem>();
+            foreach (var t in root.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = !t.GetComponent<ParticleSystem>() && t.GetComponentInParent<Rigidbody>() == null;
         }
 
         static float PNoise(float x, float y, int px)
@@ -250,18 +250,31 @@ namespace LastDraw.Editor
             return go;
         }
 
+        /// <summary>Loose things: a barrel, a crate, a bucket can be pushed along and shot about. They must not be marked static (static batching would weld them in place).</summary>
+        static GameObject Loose(GameObject g, float mass)
+        {
+            // The model's mesh sits well away from its root (a barrel's pivot was 2 m from the barrel), so a body on the root pushed an invisible one.
+            // Every piece that has a collider gets its own body at the collider, so what you push is what you see.
+            foreach (var col in g.GetComponentsInChildren<Collider>())
+            {
+                var rb = col.gameObject.AddComponent<Rigidbody>(); rb.mass = mass; rb.linearDamping = 1.2f; rb.angularDamping = 0.8f; rb.interpolation = RigidbodyInterpolation.Interpolate; rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                if (col is BoxCollider) rb.maxAngularVelocity = 6f;
+            }
+            return g;
+        }
+
         static void Props()
         {
-            Prop("wooden_barrels_01", new Vector3(-6.2f, 0, -1.5f), 20f, 1f);
-            Prop("wooden_barrels_01", new Vector3(-6.6f, 0, 0.1f), 100f, 1f);
-            Prop("wooden_barrels_01", new Vector3(7.0f, 0, 5.0f), 40f, 1f);
-            Prop("wooden_barrels_01", new Vector3(-7f, 0, 6.5f), 200f, 1f);
-            Prop("wooden_crate_01", new Vector3(6.4f, 0, -2.2f), 15f, 1f);
-            Prop("wooden_crate_01", new Vector3(6.6f, 0, -1.2f), 70f, 0.85f);
-            Prop("wooden_crate_01", new Vector3(6.5f, 0.85f, -1.9f), 40f, 0.75f);
-            Prop("wooden_crate_01", new Vector3(-6.4f, 0, -6.4f), 100f, 1f);
-            Prop("wooden_bucket_01", new Vector3(-5.5f, 0, 2.4f), 0f, 1f);
-            Prop("wooden_bucket_01", new Vector3(6.0f, 0, 2.0f), 0f, 1f);
+            Loose(Prop("wooden_barrels_01", new Vector3(-6.2f, 0, -1.5f), 20f, 1f), 28f);
+            Loose(Prop("wooden_barrels_01", new Vector3(-6.6f, 0, 0.1f), 100f, 1f), 28f);
+            Loose(Prop("wooden_barrels_01", new Vector3(7.0f, 0, 5.0f), 40f, 1f), 28f);
+            Loose(Prop("wooden_barrels_01", new Vector3(-7f, 0, 6.5f), 200f, 1f), 28f);
+            Loose(Prop("wooden_crate_01", new Vector3(6.4f, 0, -2.2f), 15f, 1f), 22f);
+            Loose(Prop("wooden_crate_01", new Vector3(6.6f, 0, -1.2f), 70f, 0.85f), 16f);
+            Loose(Prop("wooden_crate_01", new Vector3(6.5f, 0.85f, -1.9f), 40f, 0.75f), 12f);
+            Loose(Prop("wooden_crate_01", new Vector3(-6.4f, 0, -6.4f), 100f, 1f), 22f);
+            Loose(Prop("wooden_bucket_01", new Vector3(-5.5f, 0, 2.4f), 0f, 1f), 3f);
+            Loose(Prop("wooden_bucket_01", new Vector3(6.0f, 0, 2.0f), 0f, 1f), 3f);
 
             var wood = WesternAssets.Lit("Trim_A", PlankTex(), null, new Color(0.55f, 0.42f, 0.32f), 0.05f, 0f, new Vector2(2f, 1f));
             foreach (float z in new[] { -8f, 6f })

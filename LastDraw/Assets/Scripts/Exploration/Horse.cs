@@ -67,7 +67,8 @@ namespace LastDraw
             if (Mounted && controls != null)
             {
                 Vector2 input = controls.Move; bool pushing = input.magnitude >= 0.01f;
-                if (pushing && !wasPushing) { lockedYaw = yawSource != null ? yawSource.eulerAngles.y : transform.eulerAngles.y; lockedInput = input; }
+                float camYaw = yawSource != null ? yawSource.eulerAngles.y : transform.eulerAngles.y;
+                if (!pushing || !wasPushing) lockedYaw = camYaw; else lockedYaw = Mathf.MoveTowardsAngle(lockedYaw, camYaw, 150f * dt);      // the horse follows the view, smoothly
                 wasPushing = pushing;
                 if (pushing)
                 {

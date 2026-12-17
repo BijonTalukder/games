@@ -8,14 +8,15 @@ namespace LastDraw
     {
         private int pointerId = int.MinValue, secondId = int.MinValue;
         private Vector2 pending, p1, p2;
-        private float pinch, pinchRaw, secondDownAt;
+        private float pinch, pinchRaw, secondDownAt; private float travelled; private bool slopDone;
+        private const float TouchSlop = 12f;         // pixels a finger must travel before it counts as a look swipe: a brush or a rest of the thumb does not turn the view
         private const float PinchDeadZone = 55f, PinchHold = 0.12f;      // pixels of finger travel and seconds before a second finger counts as a pinch
 
         public bool Active => pointerId != int.MinValue;
 
         public void OnPointerDown(PointerEventData e)
         {
-            if (!Active) { pointerId = e.pointerId; p1 = e.position; }
+            if (!Active) { pointerId = e.pointerId; p1 = e.position; travelled = 0f; slopDone = false; }
             else if (secondId == int.MinValue && e.pointerId != pointerId) { secondId = e.pointerId; p2 = e.position; pinchRaw = 0f; secondDownAt = Time.unscaledTime; }   // second finger: pinch to zoom
         }
 
@@ -33,7 +34,9 @@ namespace LastDraw
                 return;
             }
             if (e.pointerId != pointerId) return;
-            p1 = e.position; pending += e.delta;
+            p1 = e.position;
+            if (!slopDone) { travelled += e.delta.magnitude; if (travelled < TouchSlop) return; slopDone = true; }       // measured by how far the finger moved, whatever position the system reports
+            pending += e.delta;
         }
 
         public void OnPointerUp(PointerEventData e)

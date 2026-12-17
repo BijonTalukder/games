@@ -106,6 +106,7 @@ namespace LastDraw
             OverrideLook = Vector2.zero;
             if (lookArea != null) d += lookArea.Consume();
             if (InputGate.IsBlocked) return Vector2.zero;
+            d = Vector2.ClampMagnitude(d, 150f);          // one frame never turns the view by more than about 16 degrees, whatever the finger did
             if (useKeyboardFallback && Input.GetMouseButton(1) && !EventSystemBusy())
                 d += new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * 12f;
             return d;

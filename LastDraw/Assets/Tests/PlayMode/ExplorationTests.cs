@@ -202,7 +202,8 @@ namespace LastDraw.Tests
         {
             yield return Load();
             tpc.SetHeading(0f, 14f);
-            controls.OverrideLook = new Vector2(250f, 0f);
+            // (2026-12-17: one frame never turns the view by more than 150 px worth, so a 250 px swipe arrives over two frames)
+            controls.OverrideLook = new Vector2(125f, 0f); yield return null; controls.OverrideLook = new Vector2(125f, 0f);
             yield return null; yield return null;
             Assert.Greater(tpc.Yaw, 20f, "Swiping right turns the camera right");
             controls.OverrideLook = new Vector2(0f, -4000f);
@@ -721,30 +722,67 @@ namespace LastDraw.Tests
         }
 
         [UnityTest]
-        public IEnumerator OnlyTheJoystickSteersJackLookingAroundDoesNotBendHisPath()
+        public IEnumerator WalkingWhileTurningTheViewBendsJacksPathSmoothlyTowardsWhereTheScreenLooks()
         {
-            // owner (2026-12-13): "whichever way the screen looks, Jack is handled with the circle"
+            // owner (2026-12-17): one thumb walks, the other turns the view, and the direction was impossible to read. Was (12-15): his path stayed fixed.
             yield return Load();
-            tpc.SetHeading(0f, 14f); yield return null; yield return null;
-            controls.OverrideMove = new Vector2(0f, 0.9f);
-            yield return Wait(0.8f);
-            Vector3 a = mover.transform.position;
-            tpc.SetHeading(90f, 14f);                     // swing the camera a quarter turn while the stick is held
-            yield return Wait(1.0f);
-            Vector3 d = mover.transform.position - a;
-            Assert.Greater(d.z, 2f, "he keeps going the way the stick was pushed");
-            Assert.Less(Mathf.Abs(d.x), 0.6f, "the camera did not pull him sideways");
-            // 2026-12-15 (phone): turning the stick must turn Jack by exactly that much, from the direction he already had. No sudden swing to the camera.
-            // Stick up meant north; stick left is a quarter turn to the left of that: west. (Before, it re-read the camera and he swung round to north.)
-            controls.OverrideMove = new Vector2(-0.9f, 0f); a = mover.transform.position; yield return Wait(1.0f);
-            d = mover.transform.position - a;
-            Assert.Less(d.x, -1.5f, "a quarter turn of the stick is a quarter turn of Jack"); Assert.Less(Mathf.Abs(d.z), 0.9f);
-            controls.OverrideMove = Vector2.zero; yield return Wait(0.5f);
-            controls.OverrideMove = new Vector2(0f, 0.9f);      // a new push reads the camera again
-            a = mover.transform.position; yield return Wait(1.0f);
-            d = mover.transform.position - a;
-            Assert.Greater(d.x, 2f, "pushing the stick again goes where the camera now looks");
+            tpc.SetHeading(0f, 14f); yield return null; yield return null; Vector3 startPos = mover.transform.position;
+            controls.OverrideMove = new Vector2(0f, 0.9f); yield return Wait(0.9f);
+            Assert.Greater(mover.transform.position.z - startPos.z, 2f, "going north, where the screen looks"); Assert.Less(Mathf.Abs(mover.transform.position.x - startPos.x), 1f);
+            tpc.SetHeading(90f, 14f);                         // one big swipe: the screen now looks east
+            Vector3 last = mover.transform.position; Vector3 lastStep = Vector3.zero; float worstRate = 0f; float t0 = Time.realtimeSinceStartup; float eastAt = -1f;
+            while (Time.realtimeSinceStartup - t0 < 1.4f)
+            {
+                yield return null; Vector3 step = mover.transform.position - last; step.y = 0f; last = mover.transform.position;
+                if (step.magnitude < 0.01f) continue;
+                if (lastStep != Vector3.zero) worstRate = Mathf.Max(worstRate, Vector3.Angle(lastStep, step) / Mathf.Max(Time.deltaTime, 0.001f));
+                lastStep = step;
+                if (eastAt < 0f && Vector3.Angle(step, Vector3.right) < 15f) eastAt = Time.realtimeSinceStartup - t0;
+            }
+            Assert.Greater(eastAt, 0f, "his path ends up where the screen looks"); Assert.Less(eastAt, 1.1f);
+            Assert.Greater(eastAt, 0.25f, "but it takes a moment: 90 degrees at no more than about 220 degrees a second");
+            Assert.Less(worstRate, 330f, "he never swings faster than that, whatever the swipe did (worst " + worstRate.ToString("F0") + " deg/s)");
             controls.OverrideMove = Vector2.zero;
+        }
+
+        [UnityTest]
+        public IEnumerator ABrushOfTheThumbOnTheLookAreaDoesNotTurnTheView()
+        {
+            yield return Load();
+            var look = Object.FindFirstObjectByType<LookArea>(); var es = UnityEngine.EventSystems.EventSystem.current;
+            UnityEngine.EventSystems.PointerEventData P(Vector2 pos, Vector2 delta) => new UnityEngine.EventSystems.PointerEventData(es) { pointerId = 7, position = pos, delta = delta };
+            look.OnPointerDown(P(new Vector2(1500, 400), Vector2.zero));
+            look.OnDrag(P(new Vector2(1506, 403), new Vector2(6, 3)));              // a thumb resting down: 6 px
+            Assert.AreEqual(Vector2.zero, look.Consume(), "under the touch slop nothing turns");
+            look.OnDrag(P(new Vector2(1540, 420), new Vector2(34, 17)));
+            Assert.Greater(look.Consume().x, 20f, "a real swipe does");
+            look.OnPointerUp(P(Vector2.zero, Vector2.zero));
+            // and no single frame can ask for more than about 16 degrees
+            controls.OverrideLook = new Vector2(2000f, 0f); float before = tpc.Yaw; yield return null; yield return null;
+            Assert.Less(Mathf.Abs(Mathf.DeltaAngle(before, tpc.Yaw)), 20f, "a spike of 2000 px is capped to one frame's worth");
+        }
+
+        [UnityTest]
+        public IEnumerator AJumpDipsThenRisesAndTheViewDoesNotSnapUpWithHim()
+        {
+            // owner (2026-12-17): "he leaps up with a thud, it is not smooth"
+            yield return Load();
+            var cam = Camera.main; yield return Wait(0.6f);
+            float camY0 = cam.transform.position.y, jackY0 = mover.transform.position.y;
+            controls.QueueJump(); yield return null; yield return null; yield return null;
+            Assert.IsTrue(mover.Windup, "the legs load first"); Assert.Less(mover.transform.position.y - jackY0, 0.03f, "he has not left the ground yet");
+            float peakJack = 0f, worstCamStep = 0f, lastCam = cam.transform.position.y, camRise = 0f; bool sawLanding = false; float end = Time.realtimeSinceStartup + 1.6f;
+            while (Time.realtimeSinceStartup < end)
+            {
+                yield return null; float cy = cam.transform.position.y;
+                worstCamStep = Mathf.Max(worstCamStep, Mathf.Abs(cy - lastCam)); lastCam = cy;
+                peakJack = Mathf.Max(peakJack, mover.transform.position.y - jackY0); camRise = Mathf.Max(camRise, cy - camY0);
+                if (mover.Landing) sawLanding = true;
+            }
+            Assert.Greater(peakJack, 0.8f, "and then he does jump");
+            Assert.IsTrue(sawLanding, "and bends his knees on landing");
+            Assert.Less(camRise, peakJack * 0.7f, "the view follows his jump only part of the way (rose " + camRise.ToString("F2") + " m for a " + peakJack.ToString("F2") + " m jump)");
+            Assert.Less(worstCamStep, 0.075f, "and never in a hurry: no frame moves it more than 7 cm (worst " + worstCamStep.ToString("F3") + ")");
         }
 
         [UnityTest]
@@ -881,6 +919,85 @@ namespace LastDraw.Tests
             for (int i = 1; i <= 12; i++) look.OnDrag(P(2, new Vector2(1700 + i * 30, 300), new Vector2(30, 0)));
             Assert.Greater(look.ConsumePinch(), 150f, "a deliberate pinch still works");
             look.OnPointerUp(P(2, Vector2.zero, Vector2.zero)); look.OnPointerUp(P(1, Vector2.zero, Vector2.zero));
+        }
+
+        [UnityTest]
+        public IEnumerator SteppingSidewaysTurnsJackAtOnceKeepsHisSpeedAndAnArrowShowsTheWay()
+        {
+            // owner (2026-12-17): "when I move sideways while walking I can't tell which way he faces or goes"
+            yield return Load();
+            var cue = mover.GetComponent<DirectionCue>(); Assert.IsNotNull(cue, "a direction arrow under his feet");
+            tpc.SetHeading(90f, 12f); yield return null; yield return null;        // the camera looks east
+            yield return Wait(0.5f); Assert.AreEqual(0f, cue.Alpha, 0.01f, "no arrow while he stands still");
+            controls.OverrideMove = new Vector2(0f, 1f); yield return Wait(1.3f);
+            Assert.Greater(cue.Alpha, 0.3f, "the arrow shows while he moves"); Assert.Less(Vector3.Angle(cue.Direction, Vector3.right), 10f, "pointing east, where he goes");
+            Assert.Greater(mover.PlanarSpeed, 3.4f);
+            // now the stick swings to the left of the screen: that is north
+            controls.OverrideMove = new Vector2(-1f, 0f);
+            float faceAt = -1f, moveAt = -1f, minSpeed = 99f, t0 = Time.realtimeSinceStartup; Vector3 last = mover.transform.position;
+            while (Time.realtimeSinceStartup - t0 < 0.9f)
+            {
+                yield return null; float t = Time.realtimeSinceStartup - t0;
+                Vector3 step = mover.transform.position - last; step.y = 0f; last = mover.transform.position;
+                if (faceAt < 0f && Vector3.Angle(mover.transform.forward, Vector3.forward) < 20f) faceAt = t;
+                if (moveAt < 0f && step.magnitude > 0.005f && Vector3.Angle(step, Vector3.forward) < 20f) moveAt = t;
+                if (t > 0.05f) minSpeed = Mathf.Min(minSpeed, mover.PlanarSpeed);
+            }
+            Assert.That(faceAt, Is.InRange(0f, 0.30f), "he faces the new way within 0.3 s (was: " + faceAt + ")");
+            Assert.That(moveAt, Is.InRange(0f, 0.40f), "and goes that way within 0.4 s (was: " + moveAt + ")");
+            Assert.Greater(minSpeed, 2.6f, "without stopping or sliding through a slow diagonal");
+            Assert.Less(Vector3.Angle(cue.Direction, Vector3.forward), 12f, "the arrow follows");
+            controls.OverrideMove = Vector2.zero; yield return Wait(0.8f);
+            Assert.AreEqual(0f, cue.Alpha, 0.02f, "and goes when he stops");
+        }
+
+        // ------------------------------------------------------------------ weight and life (owner, 2026-12-17: "make it feel real, with what we already have")
+        [UnityTest]
+        public IEnumerator RunningOpensTheLensAndPullsTheCameraBackAndStoppingBringsThemHome()
+        {
+            yield return Load();
+            var cam = Camera.main; yield return Wait(0.8f);
+            float fov0 = cam.fieldOfView, d0 = tpc.DesiredDistance; Assert.AreEqual(0f, tpc.SpeedBlend, 0.02f);
+            tpc.SetHeading(0f, 12f); controls.OverrideMove = new Vector2(0f, 1f); controls.SetSprint(true); yield return Wait(2.2f);
+            Assert.Greater(tpc.SpeedBlend, 0.8f); Assert.Greater(cam.fieldOfView, fov0 + 4f, "the lens opens at a run"); Assert.Greater(tpc.DesiredDistance, d0 + 0.3f, "and the camera drops back");
+            controls.OverrideMove = Vector2.zero; controls.SetSprint(false); yield return Wait(1.6f);
+            Assert.AreEqual(fov0, cam.fieldOfView, 0.6f); Assert.AreEqual(d0, tpc.DesiredDistance, 0.06f);
+        }
+
+        [UnityTest]
+        public IEnumerator FeetKickUpDustAndLeaveBootPrintsInTheSandButNotOnBoards()
+        {
+            yield return Load();
+            Decals.Clear(); var dust = mover.GetComponent<FootDust>(); Assert.IsNotNull(dust);
+            tpc.SetHeading(0f, 12f); yield return null; yield return null;
+            int puffs0 = dust.Puffs; controls.OverrideMove = new Vector2(0f, 1f); yield return Wait(2.0f); controls.OverrideMove = Vector2.zero;
+            Assert.GreaterOrEqual(dust.Puffs - puffs0, 6, "a puff or more at every step");
+            Assert.GreaterOrEqual(Decals.PrintCount, 4, "boot prints in the sand");
+            var ps = dust.GetComponentInChildren<ParticleSystem>(); Assert.IsNotNull(ps);
+            int landings = dust.LandingPuffs; yield return Wait(0.5f); controls.QueueJump(); yield return Wait(1.4f);
+            Assert.Greater(dust.LandingPuffs, landings, "and a ring of dust when he lands");
+            // boards: nothing
+            var cc = mover.GetComponent<CharacterController>(); cc.enabled = false; mover.transform.position = new Vector3(-12.3f, 0.3f, -12f); cc.enabled = true; yield return Wait(0.4f);
+            Decals.Clear(); int p1 = dust.Puffs; controls.OverrideMove = new Vector2(0f, 1f); yield return Wait(0.9f); controls.OverrideMove = Vector2.zero;
+            Assert.AreEqual(0, Decals.PrintCount, "no prints on boards"); Assert.AreEqual(p1, dust.Puffs, "and no dust");
+        }
+
+        [UnityTest]
+        public IEnumerator HeLeansIntoATurnAndStandingStillHeLooksAround()
+        {
+            yield return Load();
+            var loco = mover.GetComponent<ProceduralLocomotion>(); var anim = mover.GetComponentInChildren<Animator>(); var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            tpc.SetHeading(90f, 12f); yield return null; yield return null; controls.OverrideMove = new Vector2(0f, 1f); yield return Wait(1.3f);
+            Assert.Less(Mathf.Abs(loco.LeanNow), 0.6f, "no lean on a straight run");
+            controls.OverrideMove = new Vector2(1f, 0f);                      // the stick swings right: south, a right turn
+            float peak = 0f; float end = Time.realtimeSinceStartup + 0.6f; while (Time.realtimeSinceStartup < end) { yield return null; if (Mathf.Abs(loco.LeanNow) > Mathf.Abs(peak)) peak = loco.LeanNow; }
+            Assert.Greater(peak, 1.5f, "he leans to the right as he comes round to the right (peak " + peak.ToString("F1") + ")");
+            controls.OverrideMove = Vector2.zero; yield return Wait(1.0f);
+            Assert.Less(Mathf.Abs(loco.LeanNow), 0.6f, "upright again");
+            loco.GlanceNow(); yield return Wait(0.7f);
+            Assert.Greater(loco.GlanceWeight, 0.5f);
+            Assert.Greater(Vector3.Angle(Vector3.ProjectOnPlane(head.forward, Vector3.up), Vector3.ProjectOnPlane(mover.transform.forward, Vector3.up)), 12f, "his head has turned to look aside");
+            yield return Wait(2.4f); Assert.Less(loco.GlanceWeight, 0.2f, "and he looks forward again");
         }
     }
 }

@@ -132,7 +132,20 @@ namespace LastDraw.Editor
             WesternSceneBuilder.SetRef(loco, "clips", clips); WesternSceneBuilder.SetBool(loco, "clipDriven", true);
             AttachRevolver(root, anim, clips);
             var face = new GameObject("FaceCam").AddComponent<FaceCam>(); WesternSceneBuilder.SetRef(face, "subject", root.transform);
+            WesternSceneBuilder.SetRef(root.AddComponent<DirectionCue>(), "mover", mover);
             var steps = root.AddComponent<Footsteps>(); WesternSceneBuilder.SetRef(steps, "mover", mover);
+            {   // dust at the feet: one particle system, particles emitted by hand at each step
+                var dg = new GameObject("FootDustPuffs"); dg.transform.SetParent(root.transform, false);
+                var dps = dg.AddComponent<ParticleSystem>(); dps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var dm = dps.main; dm.loop = true; dm.playOnAwake = true; dm.startLifetime = 0.9f; dm.startSpeed = 0f; dm.startSize = 0.25f; dm.maxParticles = 160; dm.simulationSpace = ParticleSystemSimulationSpace.World; dm.gravityModifier = 0f;
+                var dem = dps.emission; dem.rateOverTime = 0f; var dsh = dps.shape; dsh.enabled = false;
+                var dsz = dps.sizeOverLifetime; dsz.enabled = true; dsz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 2.2f));
+                var dcl = dps.colorOverLifetime; dcl.enabled = true; var dgr = new Gradient();
+                dgr.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) }, new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(1, 0.12f), new GradientAlphaKey(0, 1) }); dcl.color = dgr;
+                var dlv = dps.limitVelocityOverLifetime; dlv.enabled = true; dlv.dampen = 0.2f; dlv.limit = 0.3f;
+                var drr = dg.GetComponent<ParticleSystemRenderer>(); drr.sharedMaterial = WesternAssets.Particle("VFX_Alpha", WesternAssets.SoftCircle(), false); drr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; drr.receiveShadows = false;
+                var fd = root.AddComponent<FootDust>(); WesternSceneBuilder.SetRef(fd, "puffs", dps); WesternSceneBuilder.SetRef(fd, "steps", steps); WesternSceneBuilder.SetRef(fd, "mover", mover);
+            }
             {   // recorded footsteps (Kenney, CC0): the "snow" set is a dry crunch that reads as sand and grit
                 var fso = new SerializedObject(steps);
                 foreach (var (field, file) in new[] { ("sand", "snow"), ("grass", "grass"), ("wood", "wood") })
@@ -285,6 +298,13 @@ namespace LastDraw.Editor
             const float deck = 0.26f;
             var eli = BuildCitizen("josiah", "Old Josiah", "Eli", new Vector3(-6.5f, deck, 19.3f), 180f, ctrl, 0.97f); eli.sits = true; eli.hasDoor = true; eli.door = new Vector3(-3.5f, deck, 20.2f);
             eli.firstBark = "Spare a moment for an old man, son?";
+            {   // a gold "!" over his head, so a man sitting in a church porch can be found from the street
+                var mk = new GameObject("QuestMarker"); mk.transform.SetParent(eli.transform, false);
+                var tg = new GameObject("Mark"); tg.transform.SetParent(mk.transform, false);
+                var tt = tg.AddComponent<TextMeshPro>(); tt.font = TMP_Settings.defaultFontAsset; tt.text = "!"; tt.fontSize = 6f; tt.fontStyle = FontStyles.Bold; tt.alignment = TextAlignmentOptions.Center; tt.color = new Color(1f, 0.82f, 0.25f);
+                tt.rectTransform.sizeDelta = new Vector2(2f, 2f); tt.enableWordWrapping = false; tt.outlineWidth = 0.22f; tt.outlineColor = new Color32(40, 20, 0, 255);
+                var q = mk.AddComponent<QuestMarker>(); WesternSceneBuilder.SetRef(q, "text", tt); var qso = new SerializedObject(q); qso.FindProperty("untilFlag").stringValue = "clue_josiah"; qso.ApplyModifiedPropertiesWithoutUndo();
+            }
             eli.scaredLine = "Twelve years of quiet and you bring the guns back. Go away, boy.";
             Lines(eli, "Spare a moment for an old man? These legs won't carry me up the valley any more, and somebody ought to go.",
                 ("I'm looking for the Miller place", "Henry Miller's boy. I knew it by the walk. I dug Henry's grave myself, beside Ruth's, up by the old well. North road, past Hollis's broken windmill. Where the road gives out, look for the tree the fire took.", "clue_josiah;knows_jack_josiah"),
@@ -530,7 +550,7 @@ namespace LastDraw.Editor
         {
             var root = new GameObject("HouseInterior").transform; root.position = new Vector3(300f, 0f, 300f);
             Material M(string n, Color c, float smooth = 0.1f) => WesternAssets.Lit("House_" + n, null, null, c, smooth, 0f);
-            var wood = M("Floor", new Color(0.46f, 0.32f, 0.2f)); var wall = M("Wall", new Color(0.36f, 0.3f, 0.26f));
+            var wood = M("Floor", new Color(0.58f, 0.42f, 0.28f)); var wall = M("Wall", new Color(0.52f, 0.44f, 0.37f));
             var soot = M("Soot", new Color(0.12f, 0.1f, 0.09f)); var cloth = M("Paper", new Color(0.92f, 0.88f, 0.78f));
             var photo = M("Photo", new Color(0.7f, 0.6f, 0.45f)); var light = M("DoorLight", new Color(1f, 0.93f, 0.75f));
             var fur = M("Furniture", new Color(0.4f, 0.27f, 0.17f)); var board = M("Board", new Color(0.62f, 0.46f, 0.3f));
@@ -561,7 +581,13 @@ namespace LastDraw.Editor
             Box("LooseBoard", new Vector3(2.1f, 0.012f, -1.6f), new Vector3(1.3f, 0.02f, 0.22f), board, false, 8f);
             Box("BoardGap", new Vector3(2.1f, 0.001f, -1.45f), new Vector3(1.3f, 0.005f, 0.06f), soot, false, 8f);
             var lampGo = new GameObject("Lamp", typeof(Light)); lampGo.transform.SetParent(root, false); lampGo.transform.localPosition = new Vector3(0f, 2.7f, 0f);
-            var lamp = lampGo.GetComponent<Light>(); lamp.type = LightType.Point; lamp.range = 9f; lamp.intensity = 2.2f; lamp.color = new Color(1f, 0.82f, 0.55f); lamp.shadows = LightShadows.None;
+            var lamp = lampGo.GetComponent<Light>(); lamp.type = LightType.Point; lamp.range = 14f; lamp.intensity = 5.5f; lamp.color = new Color(1f, 0.84f, 0.6f); lamp.shadows = LightShadows.None;
+            // the room was too dark to read (owner, 2026-12-17: the three things to find could not be seen): two more lights, one over the table, one from the door
+            foreach (var (lp, lc, li, lr) in new[] { (new Vector3(-2.0f, 2.3f, 1.6f), new Color(1f, 0.82f, 0.55f), 4f, 7f), (new Vector3(0f, 2.4f, -2.2f), new Color(0.92f, 0.96f, 1f), 3.2f, 7f), (new Vector3(2.2f, 2.2f, -1.0f), new Color(1f, 0.85f, 0.65f), 3f, 6f) })
+            {
+                var fl = new GameObject("FillLamp", typeof(Light)); fl.transform.SetParent(root, false); fl.transform.localPosition = lp;
+                var fli = fl.GetComponent<Light>(); fli.type = LightType.Point; fli.color = lc; fli.intensity = li; fli.range = lr; fli.shadows = LightShadows.None;
+            }
 
             var sp = new GameObject("InteriorSpawn").transform; sp.SetParent(root, false); sp.localPosition = new Vector3(0f, 0.02f, -2.1f);
             // what the years and that night left behind
@@ -587,10 +613,23 @@ namespace LastDraw.Editor
                 It("letter", "READ LETTER", "read_letter_m01", new Vector3(-1.2f, 0f, 1.0f), 1.0f, "A letter, still sealed with wax: \"The house is still standing. Come home. \u2014 D.\""),
                 It("box", "LIFT FLOORBOARD", "has_locked_box", new Vector3(2.1f, 0f, -1.1f), 1.3f, "Under the loose board, a locked metal box. It is heavy. You take it."),
                 It("exit", "LEAVE HOUSE", "", new Vector3(0f, 0f, -2.7f), 1.0f, "", true),
+                // (the three finds glow below)
                 Memory("toy", "PICK UP THE TOY", "saw_toy_horse", new Vector3(2.6f, 0f, 1.9f), 1.0f, "A wooden horse with one leg snapped off. Pa whittled it the winter Daniel had the croup. He would not sleep without it."),
                 Memory("holes", "LOOK AT THE WALL", "saw_bullet_holes", new Vector3(3.0f, 0f, 0.2f), 1.1f, "Three bullet holes, breast high, and one low, by the floor. That night Pa pushed Daniel under the table and put the Colt in your hand. You were nineteen. You did not fire it."),
                 Memory("chair", "TOUCH THE CHAIR", "saw_chair", new Vector3(-2.4f, 0f, -1.0f), 1.0f, "Ma's chair. Dust a finger deep. She died in it of the fever when you were nine, and Pa never let anyone move it."),
             };
+            // a soft gold glow over each of the three things to find, which goes out once it is taken
+            var glowMat = WesternAssets.Lit("House_Glow", null, null, new Color(1f, 0.82f, 0.35f), 0.2f, 0f); glowMat.EnableKeyword("_EMISSION"); glowMat.SetColor("_EmissionColor", new Color(1f, 0.75f, 0.25f) * 2.2f); EditorUtility.SetDirty(glowMat);
+            foreach (var it in items)
+            {
+                if (it.isExit || it.optional) continue;
+                var gl = new GameObject("FindGlow"); gl.transform.SetParent(it.transform, false); gl.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+                var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere); orb.name = "Orb"; Object.DestroyImmediate(orb.GetComponent<Collider>()); orb.transform.SetParent(gl.transform, false); orb.transform.localScale = Vector3.one * 0.16f;
+                orb.GetComponent<Renderer>().sharedMaterial = glowMat; orb.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var gli = gl.AddComponent<Light>(); gli.type = LightType.Point; gli.color = new Color(1f, 0.8f, 0.4f); gli.intensity = 2.4f; gli.range = 3f; gli.shadows = LightShadows.None;
+                gl.AddComponent<Bob>();
+                WesternSceneBuilder.SetRef(it, "glow", gl);
+            }
             spawn = sp;
         }
 
